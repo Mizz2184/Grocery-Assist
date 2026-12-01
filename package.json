@@ -42,7 +42,7 @@
     "eslint-config-next": "^15.2.0",
     "lottie-react": "^2.4.1",
     "lucide-react": "^0.479.0",
-    "next": "^15.2.0",
+    "next": "15.2.8",
     "p-limit": "^6.2.0",
     "pg": "^8.14.0",
     "react": "^19.0.0",
