@@ -139,10 +139,10 @@ export default function NotificationsPage() {
                       <button
                         type="button"
                         onClick={() => deleteNotification(n.id)}
-                        className="p-1 text-[var(--ink-muted)]"
+                        className="sa-hit-48 w-9 h-9 grid place-items-center text-[var(--ink-muted)]"
                         aria-label={t('Delete', 'Eliminar')}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={16} />
                       </button>
                     </div>
                   ))}
@@ -168,10 +168,10 @@ export default function NotificationsPage() {
                       <button
                         type="button"
                         onClick={() => deleteNotification(n.id)}
-                        className="p-1 text-[var(--ink-muted)]"
+                        className="sa-hit-48 w-9 h-9 grid place-items-center text-[var(--ink-muted)]"
                         aria-label={t('Delete', 'Eliminar')}
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={16} />
                       </button>
                     </div>
                   ))}

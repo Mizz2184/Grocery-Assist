@@ -156,15 +156,17 @@ export default function ProductDetailsSheet({
       </header>
 
       <div className="flex-1 overflow-y-auto px-4 pb-32">
-        <div className="h-[240px] rounded-[24px] bg-[var(--mint)] grid place-items-center p-6 overflow-hidden">
-          <img
-            src={imgSrc}
-            alt={product.name}
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).src = fallbackImg;
-            }}
-            className="max-h-[190px] w-auto object-contain rounded-2xl"
-          />
+        <div className="h-[240px] rounded-[24px] bg-[var(--mint)] grid place-items-center p-5 overflow-hidden">
+          <div className="w-full h-full rounded-[18px] bg-white grid place-items-center p-4">
+            <img
+              src={imgSrc}
+              alt={product.name}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = fallbackImg;
+              }}
+              className="max-h-[170px] w-auto object-contain"
+            />
+          </div>
         </div>
 
         <div className="flex items-start justify-between gap-3 mt-4">

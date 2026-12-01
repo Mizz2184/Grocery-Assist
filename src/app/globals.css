@@ -8,6 +8,7 @@
   --brand-green-600: #1e824c;
   --leaf: #4caf50;
   --action: #ff6b00;
+  --action-cta: #cf4a00;
   --action-ink: #c2410c;
   --promo: #b71c1c;
   --badge-blue: #293896;
@@ -17,7 +18,7 @@
   --mint: #e8f5e9;
   --coral: #ffebee;
   --ink: #1a1d1e;
-  --ink-muted: #6c757d;
+  --ink-muted: #5b636b;
   --border: #e5e7eb;
   --camera: #0f1412;
   --scrim: rgba(26, 29, 30, 0.45);
@@ -147,7 +148,7 @@ body {
   color: var(--surface);
 }
 .sa-btn-action {
-  background: var(--action);
+  background: var(--action-cta);
   color: var(--surface);
 }
 .sa-btn-ghost {
@@ -188,6 +189,23 @@ body {
   position: relative;
   border: 1px solid var(--border);
   color: var(--ink);
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+.sa-icon-btn::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+}
+.sa-icon-btn:active {
+  transform: scale(0.95);
+}
+.sa-hit-48 {
+  position: relative;
+}
+.sa-hit-48::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
 }
 .sa-icon-btn.ghost {
   background: transparent;
@@ -480,6 +498,12 @@ body {
   place-items: center;
   border: 1px solid var(--border);
   color: var(--ink);
+  position: relative;
+}
+.sa-stepper button::after {
+  content: "";
+  position: absolute;
+  inset: -9px;
 }
 .sa-stepper b {
   min-width: 20px;
@@ -566,6 +590,17 @@ body {
   background: var(--scrim);
   z-index: 50;
 }
+@keyframes saSheetUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 24px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
 .sa-sheet {
   position: fixed;
   left: 50%;
@@ -579,6 +614,20 @@ body {
   z-index: 51;
   max-height: 90dvh;
   overflow-y: auto;
+  animation: saSheetUp 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sa-sheet {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 .sa-grab {
   width: 40px;

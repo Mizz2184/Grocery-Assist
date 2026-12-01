@@ -287,7 +287,14 @@ export default function DashboardPage() {
       </header>
 
       {/* Hero Headline */}
-      <h1 className="t-hero mt-1 mb-4">
+      <p className="t-meta uppercase tracking-wide mt-1">
+        {new Date().getHours() < 12
+          ? t('Good morning', 'Buenos días')
+          : new Date().getHours() < 18
+          ? t('Good afternoon', 'Buenas tardes')
+          : t('Good evening', 'Buenas noches')}
+      </p>
+      <h1 className="t-hero mt-0.5 mb-4">
         {language === 'es' ? (
           <>
             Encuentra los mejores <em>precios</em>
@@ -360,14 +367,14 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="flex gap-1.5 justify-center mt-2.5">
+      <div className="flex gap-2 justify-center mt-2.5">
         {PROMO_SLIDES.map((_, idx) => (
           <button
             key={idx}
             type="button"
             onClick={() => setPromoIndex(idx)}
             aria-label={`Promo ${idx + 1}`}
-            className={`h-1.5 rounded-full transition-all ${
+            className={`sa-hit-48 h-1.5 rounded-full transition-all ${
               promoIndex === idx ? 'w-[18px] bg-[var(--brand-green)]' : 'w-1.5 bg-[var(--border)]'
             }`}
           />
@@ -418,7 +425,7 @@ export default function DashboardPage() {
                   name: displayName,
                 })
               }
-              className="relative bg-[var(--surface)] rounded-[20px] px-3 pt-2.5 pb-3 cursor-pointer"
+              className="relative bg-[var(--surface)] rounded-[20px] px-3 pt-2.5 pb-3 cursor-pointer transition-transform active:scale-[0.98]"
             >
               <div className="h-[112px] rounded-[16px] bg-white border border-[var(--border)]/50 grid place-items-center mb-2.5 p-2 overflow-hidden">
                 <img
@@ -437,7 +444,7 @@ export default function DashboardPage() {
               ) : (
                 <span className="sa-flag blue">{t('Best\nprice', 'Mejor\nprecio')}</span>
               )}
-              <h3 className="text-[14px] font-semibold leading-snug text-[var(--ink)] truncate">
+              <h3 className="text-[14px] font-semibold leading-snug text-[var(--ink)] line-clamp-2 min-h-[38px]">
                 {displayName}
               </h3>
               <p className="t-meta mt-0.5 mb-2 truncate">

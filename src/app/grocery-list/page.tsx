@@ -197,8 +197,23 @@ export default function GroceryListPage() {
 
   if (authLoading || isLoading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[var(--canvas)]">
-        <LoadingAnimation text={t('Loading your list…', 'Cargando tu lista…')} />
+      <div className="flex-1 flex flex-col">
+        <TopBar title={t('My List', 'Mi Lista')} subtitle={t('Weekly shop', 'Compra semanal')} />
+        <div className="px-4 space-y-3 mt-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div
+              key={i}
+              className="flex items-center gap-3 bg-[var(--surface)] rounded-[20px] p-2.5 pr-3 animate-pulse"
+            >
+              <div className="w-6 h-6 rounded-[8px] bg-[var(--canvas)] flex-none" />
+              <div className="w-16 h-16 rounded-[16px] bg-[var(--canvas)] flex-none" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-3/4 rounded bg-[var(--canvas)]" />
+                <div className="h-3 w-1/2 rounded bg-[var(--canvas)]" />
+              </div>
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
@@ -362,7 +377,7 @@ export default function GroceryListPage() {
                       type="button"
                       onClick={() => toggleChecked(item.id)}
                       aria-label={t('Mark picked up', 'Marcar como recogido')}
-                      className={`w-6 h-6 rounded-[8px] border-2 grid place-items-center flex-none transition-colors ${
+                      className={`sa-hit-48 w-6 h-6 rounded-[8px] border-2 grid place-items-center flex-none transition-colors ${
                         got
                           ? 'bg-[var(--brand-green)] border-[var(--brand-green)] text-white'
                           : 'bg-[var(--surface)] border-[var(--border)]'
@@ -372,7 +387,7 @@ export default function GroceryListPage() {
                     </button>
 
                     <div
-                      className={`w-[64px] h-[64px] rounded-[16px] bg-[var(--canvas)] grid place-items-center flex-none overflow-hidden ${
+                      className={`w-[64px] h-[64px] rounded-[16px] bg-white border border-[var(--border)]/40 grid place-items-center flex-none p-1.5 overflow-hidden ${
                         got ? 'opacity-55' : ''
                       }`}
                     >
@@ -429,7 +444,7 @@ export default function GroceryListPage() {
                       type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label={t('Remove item', 'Eliminar')}
-                      className="absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-[var(--canvas)] grid place-items-center text-[var(--ink-muted)]"
+                      className="sa-hit-48 absolute top-2.5 right-2.5 w-6 h-6 rounded-full bg-[var(--canvas)] grid place-items-center text-[var(--ink-muted)]"
                     >
                       <X size={12} strokeWidth={2.6} />
                     </button>

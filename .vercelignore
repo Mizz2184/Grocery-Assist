@@ -1,3 +1,4 @@
 # The Android/iOS app shell and design system docs are built separately; keep them out of Vercel deploys
 /mobile/
 /Shop-Assist-DesignStyle/
+/.agents/

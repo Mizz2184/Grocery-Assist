@@ -243,7 +243,7 @@ function ProductSearchContent() {
                   setResults([]);
                   setSearchPerformed(false);
                 }}
-                className="w-[22px] h-[22px] rounded-full bg-[var(--border)] grid place-items-center text-[var(--ink)]"
+                className="sa-hit-48 w-[22px] h-[22px] rounded-full bg-[var(--border)] grid place-items-center text-[var(--ink)]"
                 aria-label={t('Clear search', 'Limpiar búsqueda')}
               >
                 <X size={13} strokeWidth={2.4} />
@@ -295,10 +295,23 @@ function ProductSearchContent() {
           </div>
         )}
 
-        {/* Loading */}
+        {/* Loading Skeleton */}
         {isLoading && (
-          <div className="py-12">
-            <LoadingAnimation text={t('Searching stores…', 'Buscando en tiendas…')} />
+          <div className="mt-4 space-y-3" aria-label={t('Searching stores…', 'Buscando en tiendas…')}>
+            {[0, 1, 2, 3, 4].map((skeleton) => (
+              <div
+                key={skeleton}
+                className="flex items-center gap-3 bg-[var(--surface)] rounded-[20px] p-2.5 pr-3.5 animate-pulse"
+              >
+                <div className="w-[72px] h-[72px] rounded-[16px] bg-[var(--canvas)] flex-none" />
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-3/4 rounded bg-[var(--canvas)]" />
+                  <div className="h-3 w-1/2 rounded bg-[var(--canvas)]" />
+                  <div className="h-4 w-1/3 rounded bg-[var(--canvas)]" />
+                </div>
+                <div className="w-8 h-8 rounded-full bg-[var(--canvas)] flex-none" />
+              </div>
+            ))}
           </div>
         )}
 
@@ -361,9 +374,9 @@ function ProductSearchContent() {
                     <div
                       key={`${product.store}-${product.id}`}
                       onClick={() => setActiveProduct(product)}
-                      className="flex items-center gap-3 bg-[var(--surface)] rounded-[20px] p-2.5 pr-3.5 cursor-pointer"
+                      className="flex items-center gap-3 bg-[var(--surface)] rounded-[20px] p-2.5 pr-3.5 cursor-pointer transition-transform active:scale-[0.985]"
                     >
-                      <div className="w-[72px] h-[72px] rounded-[16px] bg-[var(--canvas)] grid place-items-center flex-none overflow-hidden">
+                      <div className="w-[72px] h-[72px] rounded-[16px] bg-white border border-[var(--border)]/40 grid place-items-center flex-none p-1.5 overflow-hidden">
                         <img
                           src={product.imageUrl || fallbackImg}
                           alt={product.name}
@@ -375,7 +388,7 @@ function ProductSearchContent() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <h3 className="text-[15px] font-semibold text-[var(--ink)] truncate">
+                        <h3 className="text-[15px] font-semibold text-[var(--ink)] line-clamp-2 leading-snug">
                           {product.name}
                         </h3>
                         <p className="t-meta mt-0.5 mb-1.5 truncate">

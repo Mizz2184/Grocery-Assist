@@ -124,7 +124,7 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="text-[var(--ink-muted)] p-1"
+                className="text-[var(--ink-muted)] w-11 h-11 -mr-2 grid place-items-center"
                 aria-label={t('Toggle password visibility', 'Mostrar contraseña')}
               >
                 {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}

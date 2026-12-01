@@ -23,27 +23,42 @@ export default function TabBar() {
     <nav className="sa-tabbar" aria-label="Main navigation">
       <Link
         href="/dashboard"
-        className={`flex flex-col items-center gap-1 w-[62px] text-[11px] relative ${
+        aria-current={isHome ? 'page' : undefined}
+        className={`flex flex-col items-center gap-0.5 min-h-[48px] w-[64px] text-[11px] relative transition-transform active:scale-95 ${
           isHome ? 'text-[var(--brand-green)] font-bold' : 'text-[var(--ink-muted)] font-medium'
         }`}
       >
-        <Home size={22} strokeWidth={isHome ? 2.3 : 1.8} />
+        <span
+          className={`w-12 h-7 rounded-full grid place-items-center transition-colors ${
+            isHome ? 'bg-[var(--mint)]' : ''
+          }`}
+        >
+          <Home size={20} strokeWidth={isHome ? 2.3 : 1.8} />
+        </span>
         <span>{t('Home', 'Inicio')}</span>
       </Link>
 
       <Link
         href="/product-search"
-        className={`flex flex-col items-center gap-1 w-[62px] text-[11px] relative ${
+        aria-current={isSearch ? 'page' : undefined}
+        className={`flex flex-col items-center gap-0.5 min-h-[48px] w-[64px] text-[11px] relative transition-transform active:scale-95 ${
           isSearch ? 'text-[var(--brand-green)] font-bold' : 'text-[var(--ink-muted)] font-medium'
         }`}
       >
-        <Search size={22} strokeWidth={isSearch ? 2.3 : 1.8} />
+        <span
+          className={`w-12 h-7 rounded-full grid place-items-center transition-colors ${
+            isSearch ? 'bg-[var(--mint)]' : ''
+          }`}
+        >
+          <Search size={20} strokeWidth={isSearch ? 2.3 : 1.8} />
+        </span>
         <span>{t('Search', 'Buscar')}</span>
       </Link>
 
       <Link
         href="/barcode-scanner"
-        className="flex flex-col items-center gap-1 w-[62px] text-[11px] relative -mt-7 text-[var(--ink-muted)] font-medium"
+        aria-current={isScan ? 'page' : undefined}
+        className="flex flex-col items-center gap-1 min-h-[48px] w-[64px] text-[11px] relative -mt-7 text-[var(--ink-muted)] font-medium transition-transform active:scale-95"
         aria-label={t('Scan barcode', 'Escanear código')}
       >
         <span
@@ -60,14 +75,21 @@ export default function TabBar() {
 
       <Link
         href="/grocery-list"
-        className={`flex flex-col items-center gap-1 w-[62px] text-[11px] relative ${
+        aria-current={isList ? 'page' : undefined}
+        className={`flex flex-col items-center gap-0.5 min-h-[48px] w-[64px] text-[11px] relative transition-transform active:scale-95 ${
           isList ? 'text-[var(--brand-green)] font-bold' : 'text-[var(--ink-muted)] font-medium'
         }`}
       >
-        <ListChecks size={22} strokeWidth={isList ? 2.3 : 1.8} />
+        <span
+          className={`w-12 h-7 rounded-full grid place-items-center transition-colors ${
+            isList ? 'bg-[var(--mint)]' : ''
+          }`}
+        >
+          <ListChecks size={20} strokeWidth={isList ? 2.3 : 1.8} />
+        </span>
         <span>{t('My List', 'Mi Lista')}</span>
         {groceryListCount > 0 && (
-          <span className="absolute -top-1 right-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[var(--action)] text-white text-[10px] font-bold flex items-center justify-center num">
+          <span className="absolute -top-0.5 right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[var(--action-ink)] text-white text-[10px] font-bold flex items-center justify-center num">
             {groceryListCount > 99 ? '99+' : groceryListCount}
           </span>
         )}
@@ -75,11 +97,18 @@ export default function TabBar() {
 
       <Link
         href="/profile"
-        className={`flex flex-col items-center gap-1 w-[62px] text-[11px] relative ${
+        aria-current={isProfile ? 'page' : undefined}
+        className={`flex flex-col items-center gap-0.5 min-h-[48px] w-[64px] text-[11px] relative transition-transform active:scale-95 ${
           isProfile ? 'text-[var(--brand-green)] font-bold' : 'text-[var(--ink-muted)] font-medium'
         }`}
       >
-        <User size={22} strokeWidth={isProfile ? 2.3 : 1.8} />
+        <span
+          className={`w-12 h-7 rounded-full grid place-items-center transition-colors ${
+            isProfile ? 'bg-[var(--mint)]' : ''
+          }`}
+        >
+          <User size={20} strokeWidth={isProfile ? 2.3 : 1.8} />
+        </span>
         <span>{t('Profile', 'Perfil')}</span>
       </Link>
     </nav>
