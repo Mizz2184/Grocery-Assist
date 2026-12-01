@@ -49,6 +49,14 @@ const nextConfig = {
       },
       {
         protocol: 'https',
+        hostname: 'ik.imagekit.io',
+      },
+      {
+        protocol: 'https',
+        hostname: '**.walmart.co.cr',
+      },
+      {
+        protocol: 'https',
         hostname: 'via.placeholder.com',
       },
       {

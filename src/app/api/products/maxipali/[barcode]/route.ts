@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server';
 
 export async function GET(
   request: Request,
-  { params }: { params: { barcode: string } }
+  { params }: { params: Promise<{ barcode: string }> }
 ) {
-  const barcode = params.barcode;
+  const { barcode } = await params;
 
   try {
     // Maxi Pali API endpoint

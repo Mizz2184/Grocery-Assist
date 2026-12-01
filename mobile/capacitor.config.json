@@ -1,0 +1,18 @@
+{
+  "appId": "com.paynecomputervision.shopassist",
+  "appName": "Shop Assist",
+  "webDir": "www",
+  "backgroundColor": "#f6f7f9",
+  "appendUserAgent": "ShopAssistApp",
+  "server": {
+    "url": "https://shop-assist.vercel.app",
+    "androidScheme": "https",
+    "errorPath": "offline.html"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "LIGHT"
+    }
+  }
+}

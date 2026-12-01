@@ -1,0 +1,344 @@
+{
+  "manifestVersion": 3,
+  "name": "Shop-Assist",
+  "namespace": "ShopAssist",
+  "files": [
+    "assets/Products/README.md",
+    "components/Badge/README.md",
+    "components/Button/README.md",
+    "components/ListItem/README.md",
+    "components/PriceCompare/README.md",
+    "components/ProductCard/README.md",
+    "components/ProductRow/README.md",
+    "components/PromoBanner/README.md",
+    "components/Screen01Welcome/README.md",
+    "components/Screen02Login/README.md",
+    "components/Screen03SignUp/README.md",
+    "components/Screen04ForgotPassword/README.md",
+    "components/Screen05Home/README.md",
+    "components/Screen06Stores/README.md",
+    "components/Screen07SearchResults/README.md",
+    "components/Screen08Filters/README.md",
+    "components/Screen09ProductDetails/README.md",
+    "components/Screen10BarcodeScanner/README.md",
+    "components/Screen11MyList/README.md",
+    "components/Screen12EmptyList/README.md",
+    "components/Screen13Family/README.md",
+    "components/Screen14InviteMember/README.md",
+    "components/Screen15Notifications/README.md",
+    "components/Screen16Profile/README.md",
+    "components/SearchBar/README.md",
+    "components/Stepper/README.md",
+    "components/StorePills/README.md",
+    "components/TabBar/README.md",
+    "components/TopBar/README.md",
+    "components/bundle.css",
+    "tokens.css"
+  ],
+  "libraries": [],
+  "components": [
+    {
+      "name": "Badge",
+      "group": "Components",
+      "summary": "Badges are 22px pills with 11px semibold text."
+    },
+    {
+      "name": "Button",
+      "group": "Components",
+      "summary": "Buttons are full-width pills (56px tall, radius-pill) at the bottom of a screen, one primary per screen."
+    },
+    {
+      "name": "ListItem",
+      "group": "Components",
+      "summary": "The My List row (from the reference cart item)."
+    },
+    {
+      "name": "PriceCompare",
+      "group": "Components",
+      "summary": "Shop-Assist’s core idea on Product Details: every store’s price for the same product, cheapest first, tagged Lowest and priced in brand-green."
+    },
+    {
+      "name": "ProductCard",
+      "group": "Components",
+      "summary": "Grid product card for two-column grids (12px gutter)."
+    },
+    {
+      "name": "ProductRow",
+      "group": "Components",
+      "summary": "Search-result row: 72px image well, name, brand · store, price + one status badge, quick-add on the right."
+    },
+    {
+      "name": "PromoBanner",
+      "group": "Components",
+      "summary": "Deal banner on Home: promo crimson, 150px tall, radius-lg, eyebrow + two-line headline + white pill button, product art bleeding off the right edge."
+    },
+    {
+      "name": "Screen01Welcome",
+      "group": "Screens",
+      "summary": "First-launch screen.",
+      "page": true
+    },
+    {
+      "name": "Screen02Login",
+      "group": "Screens",
+      "summary": "Back → app mark → “Welcome back” → Email (focused state) and Password with show/hide → Forgot password link → primary Log in → “or continue with” divider → gho…",
+      "page": true
+    },
+    {
+      "name": "Screen03SignUp",
+      "group": "Screens",
+      "summary": "Back + “Create account” title → Full name, Email, Password with 4-step strength meter → language segmented control (EN/ES, saved to the profile) → terms checkb…",
+      "page": true
+    },
+    {
+      "name": "Screen04ForgotPassword",
+      "group": "Screens",
+      "summary": "Back → mint mail illustration → title and helper → Email field → mint confirmation banner (shown after send) → primary Send reset link → Back to log in.",
+      "page": true
+    },
+    {
+      "name": "Screen05Home",
+      "group": "Screens",
+      "summary": "Location header (“Shopping near”, notifications, list with count) → hero headline → search + filter → store pills → Maxi Palí deals carousel → month-spend stat…",
+      "page": true
+    },
+    {
+      "name": "Screen06Stores",
+      "group": "Screens",
+      "summary": "Store directory: “Compare all stores” toggle in a mint banner → five supermarket rows (monogram, description, item count, last price update; default store tagg…",
+      "page": true
+    },
+    {
+      "name": "Screen07SearchResults",
+      "group": "Screens",
+      "summary": "Search with a value and clear button → store pills (one active) → result count + sort → product rows (one already added, shown with the green check) → floating…",
+      "page": true
+    },
+    {
+      "name": "Screen08Filters",
+      "group": "Screens",
+      "summary": "Bottom sheet over Search: Stores (multi-select chips), Category chips, price range slider, sort segmented control, “On sale only” toggle, primary Show N result…",
+      "page": true
+    },
+    {
+      "name": "Screen09ProductDetails",
+      "group": "Screens",
+      "summary": "Back/heart → large mint image well with dots → name, size · category · store, discount badge → price + old price + updated time → 3 trust tiles → Compare price…",
+      "page": true
+    },
+    {
+      "name": "Screen10BarcodeScanner",
+      "group": "Screens",
+      "summary": "Dark camera view: close/flash → viewfinder corners in leaf, orange scan line → detected-code chip → result sheet: product, lowest vs highest store price, Type…",
+      "page": true
+    },
+    {
+      "name": "Screen11MyList",
+      "group": "Screens",
+      "summary": "The cart, re-thought as a shopping list.",
+      "page": true
+    },
+    {
+      "name": "Screen12EmptyList",
+      "group": "Screens",
+      "summary": "My List with no items: illustration on mint → “Your list is empty” → primary Search products and ghost Scan a barcode → tab bar.",
+      "page": true
+    },
+    {
+      "name": "Screen13Family",
+      "group": "Screens",
+      "summary": "Green family group card (members, shared lists, pending) → Members / Shared lists / Invites tabs → members with Owner/Editor/Viewer roles → pending invitation…",
+      "page": true
+    },
+    {
+      "name": "Screen14InviteMember",
+      "group": "Screens",
+      "summary": "Sheet over Family: email field, permission choice (Editor: can create and edit lists; Viewer: can only view lists), Cancel + Send invitation.",
+      "page": true
+    },
+    {
+      "name": "Screen15Notifications",
+      "group": "Screens",
+      "summary": "Filter chips (All, Family, Price alerts, Deals) → Today / Earlier groups with unread dots → actionable invitation card with Decline/Accept.",
+      "page": true
+    },
+    {
+      "name": "Screen16Profile",
+      "group": "Screens",
+      "summary": "Profile card → three stats (lists, month spend, saved) → Preferences: language EN/ES, currency ₡ CRC / $ USD, default store, price-drop alerts → Account: famil…",
+      "page": true
+    },
+    {
+      "name": "SearchBar",
+      "group": "Components",
+      "summary": "Search bar: a white 48px pill with a magnifier and placeholder “Search products, brands…”, paired with a 48px orange filter square (radius-sm)."
+    },
+    {
+      "name": "Stepper",
+      "group": "Components",
+      "summary": "Quantity stepper: − value + in white circles on a canvas track."
+    },
+    {
+      "name": "StorePills",
+      "group": "Components",
+      "summary": "Store pills replace category pills from the reference design: a horizontal scroller of supermarkets with a monogram on the left."
+    },
+    {
+      "name": "TabBar",
+      "group": "Components",
+      "summary": "Bottom tab bar: Home, Search, Scan (raised green circle — the app’s signature action), My List (with an orange count), Profile."
+    },
+    {
+      "name": "TopBar",
+      "group": "Components",
+      "summary": "Two variants."
+    }
+  ],
+  "assetGroups": [
+    {
+      "name": "Products",
+      "tile": "s",
+      "order": [
+        "apple.svg",
+        "avocado.svg",
+        "banana.svg",
+        "bread.svg",
+        "broccoli.svg",
+        "carrot.svg",
+        "cheese.svg",
+        "coffee.svg",
+        "eggs.svg",
+        "milk.svg",
+        "rice.svg",
+        "tomato.svg"
+      ],
+      "files": [
+        {
+          "path": "assets/Products/apple.svg",
+          "id": "79119154a82ba4a2b6ed072c9d0c5529"
+        },
+        {
+          "path": "assets/Products/avocado.svg",
+          "id": "303dcd0c3d23470c4a77f6d5ac2b2012"
+        },
+        {
+          "path": "assets/Products/banana.svg",
+          "id": "0f48e5cb10304b47efb0ea54db984ce3"
+        },
+        {
+          "path": "assets/Products/bread.svg",
+          "id": "e4ae5e1fbff521c2d72751ca09c2adba"
+        },
+        {
+          "path": "assets/Products/broccoli.svg",
+          "id": "dc634e178d23b91db20410a58e22cb6e"
+        },
+        {
+          "path": "assets/Products/carrot.svg",
+          "id": "dd162ff9f9bf5a5fe946a1662183a08a"
+        },
+        {
+          "path": "assets/Products/cheese.svg",
+          "id": "8d3e71a071a82e49cd3a000ee937d767"
+        },
+        {
+          "path": "assets/Products/coffee.svg",
+          "id": "cab4a37e81b508d5faca1950deec45f4"
+        },
+        {
+          "path": "assets/Products/eggs.svg",
+          "id": "01d3316b6a3f0b40c32f73f006bc3f1e"
+        },
+        {
+          "path": "assets/Products/milk.svg",
+          "id": "ae1c11b25bbcb229cc36bfd02864ac6d"
+        },
+        {
+          "path": "assets/Products/rice.svg",
+          "id": "66aa2db8ac340c8cced6f497440d1c38"
+        },
+        {
+          "path": "assets/Products/tomato.svg",
+          "id": "9c8f960f5a956fd329cacfc8d1029b07"
+        }
+      ]
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Products/apple.svg": {
+        "store": "blob",
+        "id": "79119154a82ba4a2b6ed072c9d0c5529",
+        "bytes": 529,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/avocado.svg": {
+        "store": "blob",
+        "id": "303dcd0c3d23470c4a77f6d5ac2b2012",
+        "bytes": 559,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/banana.svg": {
+        "store": "blob",
+        "id": "0f48e5cb10304b47efb0ea54db984ce3",
+        "bytes": 425,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/bread.svg": {
+        "store": "blob",
+        "id": "e4ae5e1fbff521c2d72751ca09c2adba",
+        "bytes": 480,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/broccoli.svg": {
+        "store": "blob",
+        "id": "dc634e178d23b91db20410a58e22cb6e",
+        "bytes": 578,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/carrot.svg": {
+        "store": "blob",
+        "id": "dd162ff9f9bf5a5fe946a1662183a08a",
+        "bytes": 499,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/cheese.svg": {
+        "store": "blob",
+        "id": "8d3e71a071a82e49cd3a000ee937d767",
+        "bytes": 497,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/coffee.svg": {
+        "store": "blob",
+        "id": "cab4a37e81b508d5faca1950deec45f4",
+        "bytes": 532,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/eggs.svg": {
+        "store": "blob",
+        "id": "01d3316b6a3f0b40c32f73f006bc3f1e",
+        "bytes": 550,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/milk.svg": {
+        "store": "blob",
+        "id": "ae1c11b25bbcb229cc36bfd02864ac6d",
+        "bytes": 536,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/rice.svg": {
+        "store": "blob",
+        "id": "66aa2db8ac340c8cced6f497440d1c38",
+        "bytes": 493,
+        "type": "image/svg+xml"
+      },
+      "assets/Products/tomato.svg": {
+        "store": "blob",
+        "id": "9c8f960f5a956fd329cacfc8d1029b07",
+        "bytes": 382,
+        "type": "image/svg+xml"
+      }
+    },
+    "blobBytesUsed": 6060
+  }
+}

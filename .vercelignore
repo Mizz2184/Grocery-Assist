@@ -1,0 +1,2 @@
+# The Android/iOS app shell is built separately; keep it out of Vercel deploys
+mobile/

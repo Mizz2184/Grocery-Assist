@@ -2,122 +2,102 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
+import Link from 'next/link';
+import { supabase } from '@/lib/supabase';
 import { useAppContext } from '@/contexts/AppContext';
+import LoadingAnimation from '@/components/LoadingAnimation';
 
 export default function AuthCallback() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-  const supabase = createClientComponentClient();
-  const { language } = useAppContext();
+  const { t } = useAppContext();
 
   useEffect(() => {
+    let active = true;
+
     const handleAuthCallback = async () => {
       try {
-        console.log('Auth callback initiated');
-        
-        // Get the code from URL
-        const params = new URLSearchParams(window.location.search);
-        const code = params.get('code');
-        const errorParam = params.get('error');
-        const error_description = params.get('error_description');
+        const searchParams = new URLSearchParams(window.location.search);
+        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
 
-        // Handle OAuth error response
+        const errorParam = searchParams.get('error') || hashParams.get('error');
+        const errorDescription =
+          searchParams.get('error_description') || hashParams.get('error_description');
+
         if (errorParam) {
-          console.error('OAuth error:', { error: errorParam, description: error_description });
-          throw new Error(`${errorParam}: ${error_description}`);
+          throw new Error(errorDescription ? `${errorParam}: ${errorDescription}` : errorParam);
         }
 
-        // Check for code
-        if (!code) {
-          console.error('No code present in URL. Search params:', params.toString());
-          throw new Error('No code present in URL');
-        }
-        
-        console.log('Auth code received');
+        const code = searchParams.get('code');
+        const accessToken = hashParams.get('access_token');
+        const refreshToken = hashParams.get('refresh_token');
 
-        // Get the code verifier from localStorage
-        const codeVerifier = localStorage.getItem('codeVerifier');
-        console.log('Code verifier retrieved:', codeVerifier ? 'Found' : 'Not found');
-        
-        if (!codeVerifier) {
-          console.error('No code verifier found in localStorage');
-          throw new Error('No code verifier found. Please try logging in again.');
+        if (code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) throw exchangeError;
+        } else if (accessToken && refreshToken) {
+          const { error: sessionError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+          if (sessionError) throw sessionError;
+        } else {
+          // Check if Supabase already parsed the URL session automatically
+          const {
+            data: { session },
+          } = await supabase.auth.getSession();
+          if (!session) {
+            throw new Error(
+              t(
+                'No authentication session found in callback URL.',
+                'No se encontró sesión de autenticación en el enlace.'
+              )
+            );
+          }
         }
 
-        // Exchange the code for a session
-        console.log('Exchanging code for session...');
-        const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-        
-        if (exchangeError) {
-          console.error('Session exchange error:', exchangeError);
-          throw exchangeError;
-        }
-
-        // Clear stored code verifier
         localStorage.removeItem('codeVerifier');
-        console.log('Code verifier cleared');
-
-        // Get the intended destination if any
         const redirectTo = localStorage.getItem('redirectTo') || '/dashboard';
         localStorage.removeItem('redirectTo');
-        console.log('Redirecting to:', redirectTo);
 
-        // Log success
-        console.log('Successfully authenticated and exchanged code for session');
-
-        // Redirect to the dashboard or stored redirect path
-        router.push(redirectTo);
+        if (active) {
+          router.replace(redirectTo);
+        }
       } catch (err: any) {
         console.error('Error in auth callback:', err);
-        setError(err.message || 'An error occurred during authentication');
-        
-        // Clear any stored verifiers on error
         localStorage.removeItem('codeVerifier');
         localStorage.removeItem('redirectTo');
-        
-        // Redirect to login page after a short delay if there's an error
-        setTimeout(() => {
-          router.push('/auth/login');
-        }, 3000);
+        if (active) {
+          setError(err?.message || t('Authentication failed.', 'Error de autenticación.'));
+        }
       }
     };
-    
+
     handleAuthCallback();
-  }, [router, supabase.auth]);
+    return () => {
+      active = false;
+    };
+  }, [router, t]);
 
   if (error) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
-        <div className="max-w-md w-full space-y-8 text-center">
-          <div className="bg-white dark:bg-gray-800 p-8 rounded-lg shadow-md">
-            <h2 className="text-2xl font-bold text-red-600 dark:text-red-400 mb-4">
-              {language === 'es' ? 'Error de Autenticación' : 'Authentication Error'}
-            </h2>
-            <p className="text-gray-600 dark:text-gray-300 mb-4">{error}</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              {language === 'es'
-                ? 'Redirigiendo a la página de inicio de sesión...'
-                : 'Redirecting you back to the login page...'}
-            </p>
-          </div>
+      <div className="min-h-dvh flex items-center justify-center bg-[var(--canvas)] px-5">
+        <div className="w-full bg-[var(--surface)] rounded-[24px] p-6 text-center shadow-[var(--shadow-card)]">
+          <h2 className="t-title text-[20px] text-[var(--discount)] mb-2">
+            {t('Sign-in could not be completed', 'No se pudo completar el inicio de sesión')}
+          </h2>
+          <p className="t-body mb-5">{error}</p>
+          <Link href="/login" className="sa-btn sa-btn-primary">
+            {t('Back to log in', 'Volver a iniciar sesión')}
+          </Link>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 px-4">
-      <div className="max-w-md w-full space-y-8 text-center">
-        <div className="bg-white dark:bg-gray-800 p-8 rounded-lg shadow-md">
-          <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">
-            {language === 'es' ? 'Completando el Inicio de Sesión' : 'Completing Sign In'}
-          </h2>
-          <div className="flex justify-center">
-            <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
-          </div>
-        </div>
-      </div>
+    <div className="min-h-dvh flex items-center justify-center bg-[var(--canvas)] px-5">
+      <LoadingAnimation text={t('Completing sign in…', 'Completando inicio de sesión…')} />
     </div>
   );
-} 
+}

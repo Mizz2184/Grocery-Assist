@@ -1,6 +1,14 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  useRef,
+  useCallback,
+  ReactNode,
+} from 'react';
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 
@@ -36,125 +44,141 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+const isTokenExpiringSoon = (session: Session): boolean => {
+  if (!session.expires_at) return false;
+  const now = Math.floor(Date.now() / 1000);
+  return session.expires_at - now < 300;
+};
+
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Function to refresh the session token
-  const refreshSession = async () => {
-    try {
-      const { data, error } = await supabase.auth.refreshSession();
-      if (error) {
-        console.error('Error refreshing session:', error);
-        return false;
-      }
-      
-      if (data.session) {
-        setSession(data.session);
-        setUser(data.session.user);
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.error('Error in refreshSession:', error);
-      return false;
+  const sessionRef = useRef<Session | null>(null);
+  const refreshPromiseRef = useRef<Promise<boolean> | null>(null);
+
+  const updateSessionState = useCallback((nextSession: Session | null) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+    setUser(nextSession?.user || null);
+  }, []);
+
+  const refreshSession = useCallback(async (): Promise<boolean> => {
+    if (refreshPromiseRef.current) {
+      return refreshPromiseRef.current;
     }
-  };
+
+    const promise = (async () => {
+      try {
+        const { data, error } = await supabase.auth.refreshSession();
+        if (error) {
+          console.error('Error refreshing session:', error);
+          return false;
+        }
+        if (data.session) {
+          updateSessionState(data.session);
+          return true;
+        }
+        return false;
+      } catch (error) {
+        console.error('Error in refreshSession:', error);
+        return false;
+      } finally {
+        refreshPromiseRef.current = null;
+      }
+    })();
+
+    refreshPromiseRef.current = promise;
+    return promise;
+  }, [updateSessionState]);
 
   useEffect(() => {
-    // Get the initial session
+    let mounted = true;
+
     const getInitialSession = async () => {
       try {
-        const { data: { session }, error } = await supabase.auth.getSession();
-        
-        if (error) {
-          throw error;
-        }
-        
-        setSession(session);
-        setUser(session?.user || null);
-        
-        // If session exists but is close to expiry, refresh it
-        if (session) {
-          const expiresAt = session.expires_at;
+        const {
+          data: { session: initialSession },
+          error,
+        } = await supabase.auth.getSession();
+
+        if (error) throw error;
+        if (!mounted) return;
+
+        updateSessionState(initialSession);
+
+        if (initialSession && initialSession.expires_at) {
           const now = Math.floor(Date.now() / 1000);
-          // If token expires in less than 10 minutes (600 seconds), refresh it
-          if (expiresAt && expiresAt - now < 600) {
-            console.log('Session close to expiry, refreshing...');
+          if (initialSession.expires_at - now < 600) {
             await refreshSession();
           }
         }
       } catch (error) {
         console.error('Error getting initial session:', error);
       } finally {
-        setIsLoading(false);
-      }
-    };
-    
-    getInitialSession();
-    
-    // Set up the auth state listener
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        console.log('Auth state changed:', event);
-        setSession(session);
-        setUser(session?.user || null);
-        setIsLoading(false);
-        
-        // If token refresh event, update the session
-        if (event === 'TOKEN_REFRESHED') {
-          console.log('Token refreshed successfully');
+        if (mounted) {
+          setIsLoading(false);
         }
       }
-    );
-    
-    // Set up a timer to refresh the token periodically
+    };
+
+    getInitialSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      if (!mounted) return;
+      updateSessionState(nextSession);
+      setIsLoading(false);
+    });
+
     const refreshTimer = setInterval(async () => {
-      if (session) {
-        const expiresAt = session.expires_at;
+      const current = sessionRef.current;
+      if (current?.expires_at) {
         const now = Math.floor(Date.now() / 1000);
-        // If token expires in less than 10 minutes, refresh it
-        if (expiresAt && expiresAt - now < 600) {
-          console.log('Session close to expiry, refreshing...');
+        if (current.expires_at - now < 600) {
           await refreshSession();
         }
       }
-    }, 5 * 60 * 1000); // Check every 5 minutes
-    
-    // Clean up the subscription and timer
+    }, 5 * 60 * 1000);
+
     return () => {
+      mounted = false;
       subscription.unsubscribe();
       clearInterval(refreshTimer);
     };
-  }, [session]);
+  }, [refreshSession, updateSessionState]);
 
-  // Function to get a fresh access token
-  const getAccessToken = async (): Promise<string | null> => {
+  const getAccessToken = useCallback(async (): Promise<string | null> => {
     try {
-      // If no session or token is expired, try to refresh
-      if (!session || !session.access_token || isTokenExpired(session)) {
-        const refreshed = await refreshSession();
-        if (!refreshed || !session) {
-          return null;
+      let current = sessionRef.current;
+      if (!current) {
+        const { data } = await supabase.auth.getSession();
+        current = data.session;
+        if (current) {
+          updateSessionState(current);
         }
       }
-      return session.access_token;
+
+      if (!current || !current.access_token) {
+        return null;
+      }
+
+      if (isTokenExpiringSoon(current)) {
+        const refreshed = await refreshSession();
+        if (!refreshed) return null;
+        current = sessionRef.current;
+      }
+
+      return current?.access_token || null;
     } catch (error) {
       console.error('Error getting access token:', error);
       return null;
     }
-  };
-  
-  // Helper to check if token is expired or close to expiry
-  const isTokenExpired = (session: Session): boolean => {
-    if (!session.expires_at) return false;
-    const now = Math.floor(Date.now() / 1000);
-    // Consider token expired if it expires in less than 5 minutes
-    return session.expires_at - now < 300;
-  };
+  }, [refreshSession, updateSessionState]);
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = useCallback(async (email: string, password: string) => {
     try {
       const { error } = await supabase.auth.signInWithPassword({
         email,
@@ -165,9 +189,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       console.error('Error signing in:', error);
       return { error };
     }
-  };
+  }, []);
 
-  const signUp = async (email: string, password: string) => {
+  const signUp = useCallback(async (email: string, password: string) => {
     try {
       const { error } = await supabase.auth.signUp({
         email,
@@ -178,23 +202,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       console.error('Error signing up:', error);
       return { error };
     }
-  };
+  }, []);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = useCallback(async () => {
     try {
-      // Generate a code verifier for PKCE
-      const generateRandomString = (length: number): string => {
-        const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';
-        const values = crypto.getRandomValues(new Uint8Array(length));
-        return Array.from(values)
-          .map(x => possible[x % possible.length])
-          .join('');
-      };
-      
-      const codeVerifier = generateRandomString(64);
-      localStorage.setItem('codeVerifier', codeVerifier);
-      console.log('Code verifier stored in AuthContext:', codeVerifier ? 'Yes' : 'No');
-      
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
@@ -210,15 +221,16 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       console.error('Error signing in with Google:', error);
       return { error };
     }
-  };
+  }, []);
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       await supabase.auth.signOut();
+      updateSessionState(null);
     } catch (error) {
       console.error('Error signing out:', error);
     }
-  };
+  }, [updateSessionState]);
 
   return (
     <AuthContext.Provider
@@ -237,4 +249,4 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       {children}
     </AuthContext.Provider>
   );
-}; 
+};

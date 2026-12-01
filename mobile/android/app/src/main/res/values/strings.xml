@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Shop Assist</string>
+    <string name="title_activity_main">Shop Assist</string>
+    <string name="package_name">com.paynecomputervision.shopassist</string>
+    <string name="custom_url_scheme">com.paynecomputervision.shopassist</string>
+</resources>

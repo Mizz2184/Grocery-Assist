@@ -1,0 +1,19 @@
+{
+  "name": "shop-assist-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Native Android (and later iOS) shell for Shop Assist, built with Capacitor",
+  "scripts": {
+    "sync": "cap sync",
+    "open:android": "cap open android",
+    "android": "cap run android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

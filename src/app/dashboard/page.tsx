@@ -1,323 +1,513 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import {
+  MapPin,
+  ChevronDown,
+  ChevronRight,
+  Bell,
+  ListChecks,
+  Search,
+  SlidersHorizontal,
+  CircleDollarSign,
+  TrendingUp,
+  Plus,
+  Check,
+} from 'lucide-react';
 import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
-import Link from 'next/link';
-import Image from 'next/image';
+import { useAppFamily } from '@/contexts/FamilyContext';
 import { Product } from '@/types/product';
-import React from 'react';
+import {
+  POPULAR_PRODUCTS_FALLBACK,
+  StoreId,
+  getFallbackProductImage,
+  getStoreInfo,
+} from '@/lib/stores';
+import StorePills from '@/components/mobile/StorePills';
+import ProductDetailsSheet, { ProductDetailItem } from '@/components/mobile/ProductDetailsSheet';
 import LoadingAnimation from '@/components/LoadingAnimation';
+import { useToast } from '@/hooks/use-toast';
 
-export default function Dashboard() {
-  const { language, currency, formatPrice } = useAppContext();
-  const { user, session, isLoading: authLoading, getAccessToken } = useAuth();
+const PROMO_SLIDES = [
+  {
+    eyebrowEn: 'This week at Maxi Palí',
+    eyebrowEs: 'Esta semana en Maxi Palí',
+    titleEn: 'Up to 30% off fresh produce',
+    titleEs: 'Hasta 30% en frutas y verduras',
+    img: 'https://walmartcr.vteximg.com.br/arquivos/ids/343221/Tomate-Cherry-Grape-Empacado-300gr-1-61539.jpg?v=637992853287600000',
+    fallbackImg: '/images/products/tomato.svg',
+    store: 'maxipali' as StoreId,
+    query: 'tomate',
+  },
+  {
+    eyebrowEn: 'Más x Menos specials',
+    eyebrowEs: 'Ofertas en Más x Menos',
+    titleEn: 'Save on dairy & morning staples',
+    titleEs: 'Ahorra en lácteos y desayuno',
+    img: 'https://walmartcr.vteximg.com.br/arquivos/ids/752338/8969_01.jpg?v=638654984467830000',
+    fallbackImg: '/images/products/milk.svg',
+    store: 'masxmenos' as StoreId,
+    query: 'leche',
+  },
+  {
+    eyebrowEn: 'Auto Mercado weekend',
+    eyebrowEs: 'Fin de semana Auto Mercado',
+    titleEn: '20% off fresh roasted coffee',
+    titleEs: '20% de descuento en café',
+    img: 'https://ik.imagekit.io/autoenlinea/imgjpg/893407.jpg',
+    fallbackImg: '/images/products/coffee.svg',
+    store: 'automercado' as StoreId,
+    query: 'cafe',
+  },
+];
+
+const CR_LOCATIONS = [
+  'San José, Costa Rica',
+  'Heredia, Costa Rica',
+  'Alajuela, Costa Rica',
+  'Cartago, Costa Rica',
+  'Liberia, Guanacaste',
+];
+
+export default function DashboardPage() {
   const router = useRouter();
-  const [recentItems, setRecentItems] = useState<Product[]>([]);
-  const [monthlySpending, setMonthlySpending] = useState<number>(0);
-  const [promotions, setPromotions] = useState<Product[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const hasFetchedRef = useRef(false);
+  const {
+    language,
+    formatPrice,
+    groceryListCount,
+    setGroceryListCount,
+    locationName,
+    setLocationName,
+    t,
+  } = useAppContext();
+  const { user, isLoading: authLoading, getAccessToken } = useAuth();
+  const { notifications } = useAppFamily();
+  const { toast } = useToast();
 
-  // Redirect to login if not authenticated
+  const [selectedStore, setSelectedStore] = useState<StoreId | 'all'>('all');
+  const [searchInput, setSearchInput] = useState('');
+  const [promoIndex, setPromoIndex] = useState(0);
+  const [monthlySpending, setMonthlySpending] = useState(0);
+  const [popularProducts, setPopularProducts] = useState(POPULAR_PRODUCTS_FALLBACK);
+  const [addedIds, setAddedIds] = useState<Record<string, boolean>>({});
+  const [activeProduct, setActiveProduct] = useState<ProductDetailItem | null>(null);
+  const [showLocationPicker, setShowLocationPicker] = useState(false);
+
+  const unreadCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const userId = user?.id;
+
   useEffect(() => {
-    if (!authLoading && !user) {
-      router.push('/login');
+    let active = true;
+    fetch('/api/popular')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data) && data.length > 0) {
+          setPopularProducts(data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && !userId) {
+      router.replace('/login');
     }
-  }, [user, authLoading, router]);
+  }, [userId, authLoading, router]);
 
   useEffect(() => {
-    const fetchDashboardData = async () => {
-      if (!user) return; // Don't fetch data if not logged in
-      
-      setIsLoading(true);
-      setError(null);
-      
+    let active = true;
+    const loadSummary = async () => {
+      if (!userId) return;
       try {
-        // Get a fresh access token
         const token = await getAccessToken();
-        
-        if (!token) {
-          throw new Error(language === 'es' 
-            ? 'No se pudo obtener un token de acceso válido. Por favor, inicie sesión de nuevo.' 
-            : 'Could not get a valid access token. Please log in again.');
-        }
-        
-        // Fetch recent grocery list items with authentication
-        const groceryResponse = await fetch('/api/grocery-list', {
-          headers: {
-            'Authorization': `Bearer ${token}`
-          }
+        if (!token || !active) return;
+        const res = await fetch('/api/grocery-list', {
+          headers: { Authorization: `Bearer ${token}` },
         });
+        if (!res.ok || !active) return;
+        const json = await res.json();
+        const items: Product[] = json.data || [];
+        if (!active) return;
+        setGroceryListCount(items.length);
 
-        if (!groceryResponse.ok) {
-          console.error('Grocery list API error:', groceryResponse.status);
-          throw new Error(language === 'es' 
-            ? 'Error al cargar los datos del dashboard' 
-            : 'Error loading dashboard data');
-        }
-        
-        const { data, error } = await groceryResponse.json();
-        if (error) {
-          throw new Error(error);
-        }
+        const now = new Date();
+        const monthTotal = items
+          .filter((item) => {
+            if (!item.created_at) return true;
+            const d = new Date(item.created_at);
+            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+          })
+          .reduce((acc, item) => acc + (Number(item.price) || 0) * (item.quantity || 1), 0);
 
-        setRecentItems(data || []);
-        
-        // Calculate monthly spending
-        const currentMonth = new Date().getMonth();
-        const currentYear = new Date().getFullYear();
-        const monthlyItems = data?.filter((item: Product) => {
-          const itemDate = new Date(item.created_at || '');
-          return itemDate.getMonth() === currentMonth && 
-                 itemDate.getFullYear() === currentYear;
-        }) || [];
-        
-        const total = monthlyItems.reduce((sum: number, item: Product) => 
-          sum + (item.price || 0), 0);
-        setMonthlySpending(total);
-        
-        setIsLoading(false);
-      } catch (error: any) {
-        console.error('Error fetching dashboard data:', error);
-        setError(error.message || (language === 'es' 
-          ? 'No se pudo cargar los datos del dashboard' 
-          : 'Failed to load dashboard data'));
-        setRecentItems([]);
-        setMonthlySpending(0);
-        setIsLoading(false);
+        setMonthlySpending(monthTotal);
+
+        const existingMap: Record<string, boolean> = {};
+        items.forEach((item) => {
+          existingMap[item.id] = true;
+        });
+        setAddedIds(existingMap);
+      } catch {
+        // Silent dashboard fetch fallback
       }
     };
-    
-    // Only fetch when component mounts or when dependencies change
-    if (user && !hasFetchedRef.current) {
-      hasFetchedRef.current = true;
-      fetchDashboardData();
-    }
-    
-    // Clean up function
+    loadSummary();
     return () => {
-      // We don't reset the ref here to prevent refetching on every render
+      active = false;
     };
-  }, [language, user, getAccessToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId]);
 
-  // Show loading state while checking authentication
-  if (authLoading) {
+  useEffect(() => {
+    const id = setInterval(() => {
+      setPromoIndex((prev) => (prev + 1) % PROMO_SLIDES.length);
+    }, 5500);
+    return () => clearInterval(id);
+  }, []);
+
+  if (authLoading || !user) {
     return (
-      <div className="flex justify-center items-center py-20">
-        <LoadingAnimation text="Loading dashboard..." />
+      <div className="min-h-dvh flex items-center justify-center bg-[var(--canvas)]">
+        <LoadingAnimation text={t('Loading Shop Assist…', 'Cargando Shop Assist…')} />
       </div>
     );
   }
 
-  // If not authenticated, don't render anything (redirect will happen)
-  if (!user) {
-    return null;
-  }
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchInput.trim();
+    const params = new URLSearchParams();
+    if (q) params.set('query', q);
+    if (selectedStore !== 'all') params.set('store', selectedStore);
+    router.push(`/product-search${params.toString() ? `?${params.toString()}` : ''}`);
+  };
 
-  if (isLoading) {
-    return (
-      <div className="flex justify-center items-center py-20">
-        <LoadingAnimation text="Loading your dashboard data..." />
-      </div>
-    );
-  }
+  const handleStoreSelect = (store: StoreId | 'all') => {
+    setSelectedStore(store);
+    if (store !== 'all') {
+      router.push(`/product-search?store=${store}`);
+    }
+  };
+
+  const handleQuickAdd = async (
+    e: React.MouseEvent,
+    product: (typeof POPULAR_PRODUCTS_FALLBACK)[number]
+  ) => {
+    e.stopPropagation();
+    if (addedIds[product.id]) return;
+
+    try {
+      const token = await getAccessToken();
+      if (!token) throw new Error('Unauthorized');
+
+      const res = await fetch('/api/grocery-list', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          id: product.id,
+          name: language === 'es' ? product.nameEs : product.name,
+          brand: product.brand,
+          description: product.description,
+          price: product.price,
+          imageUrl: product.imageUrl,
+          store: product.store,
+          category: product.category,
+          url: product.url,
+          ean: product.ean,
+        }),
+      });
+      if (!res.ok) throw new Error('Failed');
+
+      setAddedIds((prev) => ({ ...prev, [product.id]: true }));
+      setGroceryListCount(groceryListCount + 1);
+      toast({
+        title: t('Added to My List', 'Agregado a Mi Lista'),
+        description: language === 'es' ? product.nameEs : product.name,
+      });
+    } catch {
+      toast({
+        title: t('Could not add item', 'Error al agregar'),
+        variant: 'destructive',
+      });
+    }
+  };
+
+  const activePromo = PROMO_SLIDES[promoIndex];
+  const estimatedSaved = monthlySpending > 0 ? Math.round(monthlySpending * 0.14) : 0;
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <h1 className="text-2xl md:text-3xl font-bold mb-8 text-center">
-        {language === 'es' ? 'Dashboard' : 'Dashboard'}
-      </h1>
+    <div className="flex-1 px-4 pt-safe">
+      {/* Header */}
+      <header className="flex items-center justify-between pt-2 pb-3 gap-3">
+        <button
+          type="button"
+          onClick={() => setShowLocationPicker(true)}
+          className="flex flex-col items-start text-left min-w-0"
+        >
+          <span className="flex items-center gap-1 text-[12px] font-medium text-[var(--ink-muted)]">
+            <MapPin size={13} />
+            {t('Shopping near', 'Comprando cerca de')}
+          </span>
+          <span className="flex items-center gap-1 text-[16px] font-bold text-[var(--ink)] truncate max-w-[220px]">
+            <span className="truncate">{locationName}</span>
+            <ChevronDown size={16} strokeWidth={2.4} className="flex-none" />
+          </span>
+        </button>
 
-      {error && (
-        <div className="bg-red-500 text-white p-4 rounded-lg mb-6">
-          {error}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
-        {/* Monthly Spending Card */}
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-6 border border-gray-200 dark:border-gray-800">
-          <h2 className="text-xl font-semibold mb-4">
-            {language === 'es' ? 'Gasto Mensual' : 'Monthly Spending'}
-          </h2>
-          <div className="flex items-center justify-between">
-            <div className="text-3xl font-bold">
-              {formatPrice ? formatPrice(monthlySpending) : `₡${monthlySpending.toLocaleString()}`}
-            </div>
-            <div className="p-3 bg-blue-100 dark:bg-blue-900 rounded-full">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 text-blue-500 dark:text-blue-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
-          </div>
-          <div className="mt-4 text-sm text-gray-500 dark:text-gray-400">
-            {language === 'es' 
-              ? 'Total gastado en productos este mes' 
-              : 'Total spent on products this month'}
-          </div>
-        </div>
-
-        {/* Recent Items Card */}
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-6 border border-gray-200 dark:border-gray-800">
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-xl font-semibold">
-              {language === 'es' ? 'Lista de Compras Reciente' : 'Recent Grocery List'}
-            </h2>
-            <Link href="/grocery-list" className="text-sm text-blue-500 hover:underline">
-              {language === 'es' ? 'Ver todo' : 'View all'}
-            </Link>
-          </div>
-          {recentItems.length > 0 ? (
-            <ul className="divide-y divide-gray-200 dark:divide-gray-800">
-              {recentItems.map((item) => (
-                <li key={item.id} className="py-3 flex justify-between items-center">
-                  <div className="flex items-center">
-                    <div className="w-8 h-8 bg-gray-200 dark:bg-gray-700 rounded-full flex-shrink-0 mr-3 overflow-hidden">
-                      {item.imageUrl ? (
-                        <Image 
-                          src={item.imageUrl} 
-                          alt={item.name} 
-                          width={32} 
-                          height={32} 
-                          className="rounded-full object-cover"
-                        />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <span className="text-xs text-gray-400">N/A</span>
-                        </div>
-                      )}
-                    </div>
-                    <span className="truncate max-w-[150px]">{item.name}</span>
-                  </div>
-                  <span className="font-medium">
-                    {formatPrice ? formatPrice(item.price) : `₡${item.price.toLocaleString()}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="text-center py-4 text-gray-500 dark:text-gray-400">
-              {language === 'es' 
-                ? 'No hay elementos recientes' 
-                : 'No recent items'}
-            </div>
-          )}
-        </div>
-
-        {/* Quick Actions Card */}
-        <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-6 border border-gray-200 dark:border-gray-800">
-          <h2 className="text-xl font-semibold mb-4">
-            {language === 'es' ? 'Acciones Rápidas' : 'Quick Actions'}
-          </h2>
-          <div className="grid grid-cols-2 gap-4">
-            <Link 
-              href="/product-search" 
-              className="flex flex-col items-center justify-center p-4 bg-gray-100 dark:bg-gray-800 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <span className="text-sm">
-                {language === 'es' ? 'Buscar Productos' : 'Search Products'}
-              </span>
-            </Link>
-            <Link 
-              href="/barcode-scanner" 
-              className="flex flex-col items-center justify-center p-4 bg-gray-100 dark:bg-gray-800 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
-              </svg>
-              <span className="text-sm">
-                {language === 'es' ? 'Escanear Código' : 'Scan Barcode'}
-              </span>
-            </Link>
-            <Link 
-              href="/grocery-list" 
-              className="flex flex-col items-center justify-center p-4 bg-gray-100 dark:bg-gray-800 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-              <span className="text-sm">
-                {language === 'es' ? 'Lista de Compras' : 'Grocery List'}
-              </span>
-            </Link>
-            <Link 
-              href="/settings" 
-              className="flex flex-col items-center justify-center p-4 bg-gray-100 dark:bg-gray-800 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6 mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-              </svg>
-              <span className="text-sm">
-                {language === 'es' ? 'Configuración' : 'Settings'}
-              </span>
-            </Link>
-          </div>
-        </div>
-      </div>
-
-      {/* Promotions Section */}
-      <div className="mb-10">
-        <div className="flex justify-between items-center mb-6">
-          <h2 className="text-xl font-semibold">
-            {language === 'es' ? 'Promociones de MaxiPali' : 'MaxiPali Promotions'}
-          </h2>
-          <Link href="/product-search" className="text-sm text-blue-500 hover:underline">
-            {language === 'es' ? 'Ver más' : 'View more'}
+        <div className="flex items-center gap-2 flex-none">
+          <Link
+            href="/notifications"
+            className="sa-icon-btn"
+            aria-label={t('Notifications', 'Notificaciones')}
+          >
+            <Bell size={20} />
+            {unreadCount > 0 && <i className="dot" />}
+          </Link>
+          <Link
+            href="/grocery-list"
+            className="sa-icon-btn"
+            aria-label={t('My List', 'Mi Lista')}
+          >
+            <ListChecks size={20} />
+            {groceryListCount > 0 && <i className="count">{groceryListCount}</i>}
           </Link>
         </div>
-        
-        {promotions.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {promotions.map((product) => (
-              <div key={product.id} className="bg-white dark:bg-gray-900 rounded-lg shadow-md overflow-hidden border border-gray-200 dark:border-gray-800">
-                <div className="relative h-48 bg-gray-200 dark:bg-gray-800">
-                  {product.imageUrl ? (
-                    <Image
-                      src={product.imageUrl}
-                      alt={product.name}
-                      fill
-                      className="object-contain p-4"
-                    />
-                  ) : (
-                    <div className="flex items-center justify-center h-full">
-                      <span className="text-gray-400">No image</span>
-                    </div>
-                  )}
-                </div>
-                <div className="p-4">
-                  <h3 className="font-semibold text-lg mb-1 truncate">{product.name}</h3>
-                  {product.brand && (
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">{product.brand}</p>
-                  )}
-                  <div className="flex justify-between items-center">
-                    <span className="font-bold text-lg">
-                      {formatPrice ? formatPrice(product.price) : `₡${product.price.toLocaleString()}`}
-                    </span>
-                    <span className="text-xs px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 rounded-full">
-                      MaxiPali
-                    </span>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
+      </header>
+
+      {/* Hero Headline */}
+      <h1 className="t-hero mt-1 mb-4">
+        {language === 'es' ? (
+          <>
+            Encuentra los mejores <em>precios</em>
+            <br />
+            en cada supermercado.
+          </>
         ) : (
-          <div className="bg-white dark:bg-gray-900 rounded-lg shadow-md p-8 text-center border border-gray-200 dark:border-gray-800">
-            <p className="text-gray-500 dark:text-gray-400">
-              {language === 'es' 
-                ? 'No hay promociones disponibles en este momento' 
-                : 'No promotions available at this time'}
-            </p>
-          </div>
+          <>
+            Find the best <em>prices</em>
+            <br />
+            in every store.
+          </>
         )}
+      </h1>
+
+      {/* Search + Filter */}
+      <form onSubmit={handleSearchSubmit} className="flex gap-2.5">
+        <div className="flex-1 h-12 rounded-full bg-[var(--surface)] border border-[var(--border)] flex items-center gap-2.5 px-4">
+          <Search size={20} className="text-[var(--ink-muted)] flex-none" />
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder={t('Search products, brands…', 'Buscar productos, marcas…')}
+            className="flex-1 bg-transparent border-0 outline-none text-[14px] text-[var(--ink)] placeholder:text-[var(--ink-muted)] min-w-0"
+          />
+        </div>
+        <Link
+          href="/product-search?filters=1"
+          className="w-12 h-12 rounded-[12px] bg-[var(--action)] text-white grid place-items-center flex-none"
+          aria-label={t('Filters', 'Filtros')}
+        >
+          <SlidersHorizontal size={20} />
+        </Link>
+      </form>
+
+      {/* Store Pills */}
+      <div className="mt-3.5">
+        <StorePills selectedStore={selectedStore} onSelect={handleStoreSelect} />
       </div>
+
+      {/* Promo Carousel */}
+      <div
+        onClick={() =>
+          router.push(
+            `/product-search?store=${activePromo.store}&query=${encodeURIComponent(activePromo.query)}`
+          )
+        }
+        className="relative rounded-[20px] bg-[var(--promo)] text-white p-[18px] h-[150px] overflow-hidden mt-4 cursor-pointer"
+      >
+        <small className="text-[12px] font-semibold opacity-90 block">
+          {language === 'es' ? activePromo.eyebrowEs : activePromo.eyebrowEn}
+        </small>
+        <h2 className="text-[19px] font-bold leading-snug mt-1.5 mb-3.5 max-w-[205px]">
+          {language === 'es' ? activePromo.titleEs : activePromo.titleEn}
+        </h2>
+        <span className="inline-flex items-center gap-1 h-[34px] px-3.5 rounded-full bg-white text-[var(--promo)] text-[13px] font-semibold">
+          {t('See deals', 'Ver ofertas')}
+          <ChevronRight size={14} strokeWidth={2.6} />
+        </span>
+        <div className="absolute right-3 bottom-3 w-[104px] h-[104px] rounded-[22px] bg-white p-2 grid place-items-center shadow-sm pointer-events-none select-none overflow-hidden">
+          <img
+            src={activePromo.img}
+            alt=""
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = activePromo.fallbackImg;
+            }}
+            className="w-full h-full object-contain"
+          />
+        </div>
+      </div>
+
+      <div className="flex gap-1.5 justify-center mt-2.5">
+        {PROMO_SLIDES.map((_, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => setPromoIndex(idx)}
+            aria-label={`Promo ${idx + 1}`}
+            className={`h-1.5 rounded-full transition-all ${
+              promoIndex === idx ? 'w-[18px] bg-[var(--brand-green)]' : 'w-1.5 bg-[var(--border)]'
+            }`}
+          />
+        ))}
+      </div>
+
+      {/* Monthly Spend Stat Card */}
+      <div className="bg-[var(--surface)] rounded-[20px] px-4 py-3.5 flex items-center gap-3 mt-4">
+        <span className="w-10 h-10 rounded-[12px] bg-[var(--mint)] text-[var(--brand-green)] grid place-items-center flex-none">
+          <CircleDollarSign size={20} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="t-meta">{t('Spent this month', 'Gastado este mes')}</div>
+          <b className="num text-[18px] font-bold text-[var(--ink)]">
+            {formatPrice(monthlySpending)}
+          </b>
+        </div>
+        <span className="sa-badge sa-badge-stock">
+          <TrendingUp size={12} strokeWidth={2.4} />
+          {formatPrice(estimatedSaved)} {t('saved', 'ahorrado')}
+        </span>
+      </div>
+
+      {/* Popular this week */}
+      <div className="flex items-center justify-between mt-5 mb-3">
+        <h2 className="t-section">{t('Popular this week', 'Populares esta semana')}</h2>
+        <Link
+          href="/product-search?query=leche"
+          className="text-[13px] font-semibold text-[var(--ink)] inline-flex items-center gap-1"
+        >
+          <span>{t('View all', 'Ver todo')}</span>
+          <ChevronRight size={14} strokeWidth={2.4} />
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 pb-4">
+        {popularProducts.map((item) => {
+          const displayName = language === 'es' ? item.nameEs : item.name;
+          const storeInfo = getStoreInfo(item.store);
+          const fallbackImg = getFallbackProductImage(displayName, item.category);
+          const added = !!addedIds[item.id];
+          return (
+            <div
+              key={item.id}
+              onClick={() =>
+                setActiveProduct({
+                  ...item,
+                  name: displayName,
+                })
+              }
+              className="relative bg-[var(--surface)] rounded-[20px] px-3 pt-2.5 pb-3 cursor-pointer"
+            >
+              <div className="h-[112px] rounded-[16px] bg-white border border-[var(--border)]/50 grid place-items-center mb-2.5 p-2 overflow-hidden">
+                <img
+                  src={item.imageUrl || fallbackImg}
+                  alt={displayName}
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = fallbackImg;
+                  }}
+                  className="max-h-[92px] w-auto object-contain"
+                />
+              </div>
+              {item.badgeType === 'off' && item.discountLabel ? (
+                <span className="sa-flag red">
+                  {item.discountLabel.replace(' ', '\n')}
+                </span>
+              ) : (
+                <span className="sa-flag blue">{t('Best\nprice', 'Mejor\nprecio')}</span>
+              )}
+              <h3 className="text-[14px] font-semibold leading-snug text-[var(--ink)] truncate">
+                {displayName}
+              </h3>
+              <p className="t-meta mt-0.5 mb-2 truncate">
+                {item.brand} · {storeInfo.name}
+              </p>
+              <div className="flex items-center justify-between gap-1">
+                <div className="min-w-0 truncate">
+                  <span className="text-[16px] font-bold text-[var(--brand-green)] num">
+                    {formatPrice(item.price)}
+                  </span>
+                  {item.oldPrice && (
+                    <span className="text-[11px] text-[var(--ink-muted)] line-through ml-1 num">
+                      {formatPrice(item.oldPrice)}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => handleQuickAdd(e, item)}
+                  className={`sa-add-btn ${added ? 'done' : ''}`}
+                  aria-label={t('Add to list', 'Agregar a lista')}
+                >
+                  {added ? <Check size={17} strokeWidth={2.6} /> : <Plus size={17} strokeWidth={2.6} />}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Location Picker Sheet */}
+      {showLocationPicker && (
+        <>
+          <div className="sa-scrim" onClick={() => setShowLocationPicker(false)} />
+          <div className="sa-sheet">
+            <div className="sa-grab" />
+            <h2 className="t-section text-[19px] mb-3">
+              {t('Select shopping area', 'Seleccionar zona')}
+            </h2>
+            <div className="sa-group">
+              {CR_LOCATIONS.map((loc) => (
+                <button
+                  key={loc}
+                  type="button"
+                  onClick={() => {
+                    setLocationName(loc);
+                    setShowLocationPicker(false);
+                  }}
+                  className="sa-srow justify-between"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <MapPin size={18} className="text-[var(--brand-green)]" />
+                    <span>{loc}</span>
+                  </span>
+                  {locationName === loc && (
+                    <Check size={18} className="text-[var(--brand-green)]" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Product Details Overlay (Screen 09) */}
+      <ProductDetailsSheet
+        product={activeProduct}
+        onClose={() => setActiveProduct(null)}
+        onAdded={(p) => setAddedIds((prev) => ({ ...prev, [p.id]: true }))}
+      />
     </div>
   );
 }
