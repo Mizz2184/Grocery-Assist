@@ -77,7 +77,11 @@ export const STORES: StoreInfo[] = [
 ];
 
 export function normalizeStoreId(storeName?: string | null): StoreId {
-  const s = (storeName || '').toLowerCase().replace(/[^a-z]/g, '');
+  const s = (storeName || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z]/g, '');
   if (s.includes('automercado')) return 'automercado';
   if (s.includes('masxmenos')) return 'masxmenos';
   if (s.includes('pricesmart')) return 'pricesmart';
