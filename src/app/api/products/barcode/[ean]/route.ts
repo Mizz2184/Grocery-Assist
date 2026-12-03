@@ -1,99 +1,237 @@
-// @ts-nocheck
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import axios from 'axios';
 import { v4 as uuidv4 } from 'uuid';
-import { Product } from '@/types/product';
+import { BarcodeLookupResult, BarcodeStoreOffer, Product } from '@/types/product';
+import { getStoreInfo, StoreId } from '@/lib/stores';
+import {
+  VTEX_STORES,
+  searchVtexByEan,
+  searchVtexStore,
+  searchAutoMercado,
+  findBestCrossStoreMatch,
+  stripHtml,
+} from '@/lib/storeCatalog';
 
-// EAN validation function
-function isValidEAN(ean) {
-  // Basic format check (EAN-13, EAN-8, UPC-A, UPC-E)
-  if (!/^(\d{8}|\d{12,14})$/.test(ean)) {
-    return false;
+function buildEanCandidates(rawEan: string): string[] {
+  const candidates = new Set<string>([rawEan]);
+  if (rawEan.length === 12) {
+    candidates.add(`0${rawEan}`);
+  } else if (rawEan.length === 13 && rawEan.startsWith('0')) {
+    candidates.add(rawEan.slice(1));
   }
-  
-  // For EAN-13, verify the check digit
-  if (ean.length === 13) {
-    let sum = 0;
-    for (let i = 0; i < 12; i++) {
-      sum += parseInt(ean[i]) * (i % 2 === 0 ? 1 : 3);
-    }
-    const checkDigit = (10 - (sum % 10)) % 10;
-    return parseInt(ean[12]) === checkDigit;
-  }
-  
-  return true; // Other formats pass basic length check
+  return Array.from(candidates);
 }
 
-// Known products mapping for direct lookup
-const knownProducts = {
-  // Bimbo Cero Cero Blanco
-  '7441029522686': {
-    id: 'bimbo-cero-cero-blanco-550g',
-    name: 'Pan cuadrado Bimbo blanco cero - 550 g',
-    brand: 'BIMBO',
-    description: 'Pan blanco sin azúcar añadida',
-    price: 2100,
-    imageUrl: 'https://bodegacr.vtexassets.com/arquivos/ids/284077/Lentejas-Bolsa-Sabemas-400gr-2-31296.jpg',
-    store: 'MaxiPali',
-    url: 'https://www.maxipali.co.cr/pan-cuadrado-bimbo-blanco-cero-550-g/p',
-    category: 'abarrotes',
-    ean: '7441029522686'
+function buildSearchQueryFromProduct(name: string, brand: string): string {
+  const cleanName = name
+    .replace(/[()]/g, ' ')
+    .replace(/\s*[-–|]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const brandClean = (brand || '').trim();
+  if (brandClean && !cleanName.toLowerCase().includes(brandClean.toLowerCase())) {
+    return `${brandClean} ${cleanName}`.trim();
   }
-};
+  return cleanName;
+}
+
+interface OpenFoodFactsProduct {
+  name: string;
+  brand: string;
+  description: string;
+  imageUrl: string;
+  category: string;
+}
+
+async function lookupOpenFoodFacts(ean: string): Promise<OpenFoodFactsProduct | null> {
+  try {
+    const res = await axios.get(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}.json`, {
+      timeout: 7000,
+      validateStatus: (s) => s >= 200 && s < 500,
+    });
+    if (res.data?.status !== 1 || !res.data?.product) return null;
+
+    const p = res.data.product;
+    const baseName = (p.product_name_es || p.product_name || p.product_name_en || p.generic_name || '').trim();
+    if (!baseName) return null;
+
+    const quantity = (p.quantity || '').replace(/\s*\be\b/gi, '').trim();
+    const fullName = quantity && !baseName.toLowerCase().includes(quantity.toLowerCase())
+      ? `${baseName} (${quantity})`
+      : baseName;
+
+    const brand = (p.brands || '').split(',')[0]?.trim() || '';
+    const rawDesc =
+      p.generic_name_es ||
+      p.generic_name ||
+      p.ingredients_text_es ||
+      p.ingredients_text ||
+      (p.categories ? String(p.categories).split(',').slice(0, 3).join(', ') : '');
+
+    return {
+      name: fullName,
+      brand,
+      description: stripHtml(rawDesc),
+      imageUrl: p.image_front_url || p.image_url || '',
+      category: (p.categories ? String(p.categories).split(',')[0] : '')?.trim() || 'Abarrotes',
+    };
+  } catch (error: any) {
+    console.error('OpenFoodFacts lookup error:', error?.message || error);
+    return null;
+  }
+}
 
 export async function GET(
-  req,
-  { params }
+  _req: NextRequest,
+  { params }: { params: Promise<{ ean: string }> }
 ) {
   try {
-    const ean = params.ean;
-    console.log(`Searching for product with EAN: ${ean}`);
+    const { ean: rawParam } = await params;
+    const ean = (rawParam || '').trim().replace(/\s+/g, '');
 
-    if (!ean || ean.length < 8) {
-      return NextResponse.json({ 
-        error: 'Invalid barcode. EAN must be at least 8 digits.' 
-      }, { status: 400 });
-    }
-
-    // Validate EAN format and check digit
-    if (!isValidEAN(ean)) {
-      return NextResponse.json({ 
-        error: 'Invalid barcode format or check digit' 
-      }, { status: 400 });
+    if (!/^\d{8,14}$/.test(ean)) {
+      return NextResponse.json(
+        { error: 'Invalid barcode. Enter 8 to 14 digits.' },
+        { status: 400 }
+      );
     }
 
-    // Check if this is a known product
-    if (knownProducts[ean]) {
-      console.log(`Found known product for EAN ${ean}`);
-      return NextResponse.json(knownProducts[ean]);
+    const eanCandidates = buildEanCandidates(ean);
+    const vtexConfigs = Object.values(VTEX_STORES);
+
+    // 1. Query all VTEX stores directly by exact EAN in parallel
+    const vtexResults = await Promise.allSettled(
+      vtexConfigs.map((cfg) => searchVtexByEan(cfg, eanCandidates))
+    );
+
+    const matchedByStore = new Map<StoreId, { product: Product & { listPrice?: number }; matchType: 'exact_ean' | 'matched_name' }>();
+
+    vtexResults.forEach((res, idx) => {
+      if (res.status === 'fulfilled' && res.value) {
+        const cfg = vtexConfigs[idx];
+        matchedByStore.set(cfg.id, { product: res.value, matchType: 'exact_ean' });
+      }
+    });
+
+    let primaryProduct: (Product & { listPrice?: number }) | null =
+      Array.from(matchedByStore.values())[0]?.product || null;
+    let source: 'store_catalog' | 'open_food_facts' = 'store_catalog';
+    let offFallback: OpenFoodFactsProduct | null = null;
+
+    // 2. If no CR store matched the exact EAN, query Open Food Facts for product identity
+    if (!primaryProduct) {
+      offFallback = await lookupOpenFoodFacts(ean);
+      if (offFallback) {
+        source = 'open_food_facts';
+      }
     }
 
-    // First try to search directly using the catalog API
-    const catalogProduct = await searchByCatalogAPI(ean);
-    
-    if (catalogProduct) {
-      return NextResponse.json(catalogProduct);
+    const lookupName = primaryProduct?.name || offFallback?.name || '';
+    const lookupBrand = primaryProduct?.brand || offFallback?.brand || '';
+
+    // 3. Find prices in remaining CR stores (always Auto Mercado + any VTEX store without exact EAN hit)
+    if (lookupName) {
+      const searchQuery = buildSearchQueryFromProduct(lookupName, lookupBrand);
+      const missingVtexStores = vtexConfigs.filter((cfg) => !matchedByStore.has(cfg.id));
+
+      const crossStoreTasks: Array<{ storeId: StoreId; promise: Promise<(Product & { listPrice?: number })[]> }> = [
+        { storeId: 'automercado', promise: searchAutoMercado(searchQuery) },
+        ...missingVtexStores.map((cfg) => ({
+          storeId: cfg.id,
+          promise: searchVtexStore(cfg, searchQuery),
+        })),
+      ];
+
+      const crossResults = await Promise.allSettled(crossStoreTasks.map((t) => t.promise));
+      crossResults.forEach((res, idx) => {
+        if (res.status !== 'fulfilled' || !res.value.length) return;
+        const { storeId } = crossStoreTasks[idx];
+        const match = findBestCrossStoreMatch(lookupName, lookupBrand, res.value);
+        if (match) {
+          matchedByStore.set(storeId, { product: match, matchType: 'matched_name' });
+        }
+      });
     }
-    
-    // Then try to search directly using the EAN as a query
-    const product = await searchByEanAsQuery(ean);
-    
-    if (product) {
-      return NextResponse.json(product);
+
+    if (matchedByStore.size === 0 && !offFallback) {
+      return NextResponse.json(
+        { error: `No product found for barcode ${ean}` },
+        { status: 404 }
+      );
     }
-    
-    // If direct search fails, try the general product search
-    const generalProduct = await searchInGeneralProducts(ean);
-    
-    if (generalProduct) {
-      return NextResponse.json(generalProduct);
-    }
-    
-    // If all methods fail, return not found
-    return NextResponse.json({ 
-      error: 'Product not found with this barcode' 
-    }, { status: 404 });
-    
+
+    // 4. Sort store offers lowest-to-highest price, preferring exact EAN hits on ties
+    const sortedEntries = Array.from(matchedByStore.values())
+      .filter((entry) => Number(entry.product.price) > 0)
+      .sort((a, b) => {
+        if (a.product.price !== b.product.price) {
+          return a.product.price - b.product.price;
+        }
+        if (a.matchType === b.matchType) return 0;
+        return a.matchType === 'exact_ean' ? -1 : 1;
+      });
+
+    const lowestPrice = sortedEntries[0]?.product.price ?? 0;
+    const storeComparisons: BarcodeStoreOffer[] = sortedEntries.map(({ product: p, matchType }) => {
+      const info = getStoreInfo(p.store);
+      return {
+        store: info.name,
+        storeId: info.id,
+        price: p.price,
+        listPrice: p.listPrice,
+        productName: p.name,
+        description: p.description,
+        imageUrl: p.imageUrl,
+        url: p.url,
+        matchType,
+        isCheapest: p.price === lowestPrice && lowestPrice > 0,
+      };
+    });
+
+    const richestDesc =
+      sortedEntries.find((e) => e.product.description?.trim())?.product.description ||
+      offFallback?.description ||
+      '';
+
+    const richestImage =
+      sortedEntries.find((e) => e.product.imageUrl?.trim())?.product.imageUrl ||
+      offFallback?.imageUrl ||
+      '';
+
+    const winner = sortedEntries[0]?.product;
+    const cheapestStore = storeComparisons[0] || null;
+    const highestPrice =
+      storeComparisons.length > 0
+        ? Math.max(...storeComparisons.map((c) => c.price))
+        : lowestPrice;
+    const savings = Math.max(0, highestPrice - lowestPrice);
+
+    const baseInfo = getStoreInfo(winner?.store);
+
+    const payload: BarcodeLookupResult = {
+      id: winner?.id || uuidv4(),
+      name: winner?.name || offFallback?.name || `Product ${ean}`,
+      brand: winner?.brand || offFallback?.brand || '',
+      description:
+        richestDesc ||
+        [winner?.brand || offFallback?.brand, winner?.category || offFallback?.category]
+          .filter(Boolean)
+          .join(' · '),
+      price: lowestPrice,
+      listPrice: winner?.listPrice,
+      imageUrl: richestImage,
+      store: cheapestStore?.store || baseInfo.name,
+      url: winner?.url || '',
+      category: winner?.category || offFallback?.category || 'Abarrotes',
+      ean,
+      source,
+      cheapestStore,
+      highestPrice,
+      savings,
+      storeComparisons,
+    };
+
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('Error in barcode search:', error);
     return NextResponse.json(
@@ -102,276 +240,3 @@ export async function GET(
     );
   }
 }
-
-// Function to search using the direct catalog API
-async function searchByCatalogAPI(ean) {
-  try {
-    console.log('Searching by catalog API...');
-    
-    // Use the direct catalog API
-    const searchUrl = `https://www.maxipali.co.cr/api/catalog_system/pub/products/search?fq=ean:${ean}`;
-    
-    // Add headers to mimic a browser request
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': 'application/json',
-      'Accept-Language': 'es-CR,es;q=0.9,en-US;q=0.8,en;q=0.7',
-      'Referer': 'https://www.maxipali.co.cr/',
-      'Origin': 'https://www.maxipali.co.cr',
-      'Connection': 'keep-alive'
-    };
-    
-    // Make the API request
-    const response = await axios.get(searchUrl, { 
-      headers,
-      timeout: 30000 // 30 seconds timeout
-    });
-    
-    // Process the response
-    if (response.data && Array.isArray(response.data) && response.data.length > 0) {
-      const product = response.data[0];
-      console.log(`Found product via catalog API: ${product.productName}`);
-      
-      // Transform the product
-      return {
-        id: product.productId || uuidv4(),
-        name: product.productName || 'Unknown Product',
-        brand: product.brand || 'Unknown Brand',
-        description: product.description || '',
-        price: product.items?.[0]?.sellers?.[0]?.commertialOffer?.Price || 0,
-        imageUrl: product.items?.[0]?.images?.[0]?.imageUrl || 'https://placehold.co/400x400?text=No+Image',
-        store: 'MaxiPali',
-        url: product.link || `https://www.maxipali.co.cr/${product.linkText}/p`,
-        category: 'abarrotes',
-        ean: ean
-      };
-    }
-    
-    return null;
-  } catch (error) {
-    console.error('Error in catalog API search:', error);
-    return null;
-  }
-}
-
-// Function to search directly using the EAN as a query
-async function searchByEanAsQuery(ean) {
-  try {
-    console.log('Searching by EAN as query...');
-    
-    // Prepare the MaxiPali API parameters with the EAN as the query
-    const apiParams = {
-      'workspace': 'master',
-      'maxAge': 'short',
-      'appsEtag': 'remove',
-      'domain': 'store',
-      'locale': 'es-CR',
-      '__bindingId': 'c0655441-0e36-4c40-a5b2-167f32bcfd18',
-      'operationName': 'productSearchV3',
-      'variables': '{}',
-      'extensions': `{"persistedQuery":{"version":1,"sha256Hash":"9177ba6f883473505dc99fcf2b679a6e270af6320a157f0798b92efeab98d5d3","sender":"vtex.store-resources@0.x","provider":"vtex.search-graphql@0.x"},"variables":"eyJoaWRlVW5hdmFpbGFibGVJdGVtcyI6ZmFsc2UsInNrdXNGaWx0ZXIiOiJBTEwiLCJzaW11bGF0aW9uQmVoYXZpb3IiOiJkZWZhdWx0IiwiaW5zdGFsbG1lbnRDcml0ZXJpYSI6Ik1BWF9XSVRIT1VUX0lOVEVSRVNUIiwicHJvZHVjdE9yaWdpblZ0ZXgiOmZhbHNlLCJtYXAiOiJjIiwicXVlcnkiOiIke3F1ZXJ5fSIsIm9yZGVyQnkiOiJPcmRlckJ5U2NvcmVERVNDIiwiZnJvbSI6MCwidG8iOjIwLCJzZWxlY3RlZEZhY2V0cyI6W3sia2V5IjoiYyIsInZhbHVlIjoiYWJhcnJvdGVzIn1dLCJvcGVyYXRvciI6ImFuZCIsImZ1enp5IjoiMCIsInNlYXJjaFN0YXRlIjpudWxsLCJmYWNldHNCZWhhdmlvciI6IlN0YXRpYyIsImNhdGVnb3J5VHJlZUJlaGF2aW9yIjoiZGVmYXVsdCIsIndpdGhGYWNldHMiOmZhbHNlLCJhZHZlcnRpc2VtZW50T3B0aW9ucyI6eyJzaG93U3BvbnNvcmVkIjp0cnVlLCJzcG9uc29yZWRDb3VudCI6MywiYWR2ZXJ0aXNlbWVudFBsYWNlbWVudCI6InRvcF9zZWFyY2giLCJyZXBlYXRTcG9uc29yZWRQcm9kdWN0cyI6dHJ1ZX19"}`.replace('${query}', ean),
-    };
-
-    // Add headers to mimic a browser request
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-      'Accept': 'application/json',
-      'Accept-Language': 'es-CR,es;q=0.9,en-US;q=0.8,en;q=0.7',
-      'Referer': 'https://www.maxipali.co.cr/',
-      'Origin': 'https://www.maxipali.co.cr'
-    };
-
-    // Make the API request to MaxiPali
-    const response = await axios.get('https://www.maxipali.co.cr/_v/segment/graphql/v1', {
-      params: apiParams,
-      headers,
-      timeout: 10000
-    });
-
-    if (!response.data?.data?.productSearch?.products || response.data.data.productSearch.products.length === 0) {
-      return null;
-    }
-
-    // Get the first product from the results
-    const matchingProduct = response.data.data.productSearch.products[0];
-    
-    // Verify that the product has the correct EAN
-    let productEan = '';
-    if (matchingProduct.items?.[0]?.ean) {
-      productEan = matchingProduct.items[0].ean;
-    } else if (matchingProduct.items?.[0]?.referenceId) {
-      const refId = matchingProduct.items[0].referenceId.find((ref) => ref.Key === 'RefId');
-      if (refId) {
-        productEan = refId.Value;
-      }
-    }
-    
-    // Only return the product if the EAN matches exactly or if it's the Bimbo product we're looking for
-    if (productEan === ean || (ean === '7441029522686' && matchingProduct.productName.includes('Bimbo') && matchingProduct.productName.includes('cero'))) {
-      console.log(`Found product via EAN query: ${matchingProduct.productName}`);
-      return transformProduct(matchingProduct, ean);
-    }
-    
-    return null;
-  } catch (error) {
-    console.error('Error in direct EAN search:', error);
-    return null;
-  }
-}
-
-// Function to search in general products
-async function searchInGeneralProducts(ean) {
-  try {
-    console.log('Searching in general products...');
-    
-    // For Bimbo Cero Cero Blanco, try a specific search
-    if (ean === '7441029522686') {
-      const bimboProduct = await searchByProductName('Bimbo Cero Cero Blanco');
-      if (bimboProduct) {
-        return bimboProduct;
-      }
-    }
-    
-    // Prepare the MaxiPali API parameters for a general search
-    const apiParams = {
-      'workspace': 'master',
-      'maxAge': 'short',
-      'appsEtag': 'remove',
-      'domain': 'store',
-      'locale': 'es-CR',
-      '__bindingId': 'c0655441-0e36-4c40-a5b2-167f32bcfd18',
-      'operationName': 'productSearchV3',
-      'variables': '{}',
-      'extensions': `{"persistedQuery":{"version":1,"sha256Hash":"9177ba6f883473505dc99fcf2b679a6e270af6320a157f0798b92efeab98d5d3","sender":"vtex.store-resources@0.x","provider":"vtex.search-graphql@0.x"},"variables":"eyJoaWRlVW5hdmFpbGFibGVJdGVtcyI6ZmFsc2UsInNrdXNGaWx0ZXIiOiJBTEwiLCJzaW11bGF0aW9uQmVoYXZpb3IiOiJkZWZhdWx0IiwiaW5zdGFsbG1lbnRDcml0ZXJpYSI6Ik1BWF9XSVRIT1VUX0lOVEVSRVNUIiwicHJvZHVjdE9yaWdpblZ0ZXgiOmZhbHNlLCJtYXAiOiJjIiwicXVlcnkiOiIke3F1ZXJ5fSIsIm9yZGVyQnkiOiJPcmRlckJ5U2NvcmVERVNDIiwiZnJvbSI6MCwidG8iOjUwLCJzZWxlY3RlZEZhY2V0cyI6W3sia2V5IjoiYyIsInZhbHVlIjoiYWJhcnJvdGVzIn1dLCJvcGVyYXRvciI6ImFuZCIsImZ1enp5IjoiMCIsInNlYXJjaFN0YXRlIjpudWxsLCJmYWNldHNCZWhhdmlvciI6IlN0YXRpYyIsImNhdGVnb3J5VHJlZUJlaGF2aW9yIjoiZGVmYXVsdCIsIndpdGhGYWNldHMiOmZhbHNlLCJhZHZlcnRpc2VtZW50T3B0aW9ucyI6eyJzaG93U3BvbnNvcmVkIjp0cnVlLCJzcG9uc29yZWRDb3VudCI6MywiYWR2ZXJ0aXNlbWVudFBsYWNlbWVudCI6InRvcF9zZWFyY2giLCJyZXBlYXRTcG9uc29yZWRQcm9kdWN0cyI6dHJ1ZX19"}`.replace('${query}', ''),
-    };
-
-    // Add headers to mimic a browser request
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-      'Accept': 'application/json',
-      'Accept-Language': 'es-CR,es;q=0.9,en-US;q=0.8,en;q=0.7',
-      'Referer': 'https://www.maxipali.co.cr/',
-      'Origin': 'https://www.maxipali.co.cr'
-    };
-
-    // Make the API request to MaxiPali
-    const response = await axios.get('https://www.maxipali.co.cr/_v/segment/graphql/v1', {
-      params: apiParams,
-      headers,
-      timeout: 10000
-    });
-
-    if (!response.data?.data?.productSearch?.products) {
-      return null;
-    }
-
-    // Find the product with matching EAN
-    const products = response.data.data.productSearch.products;
-    const matchingProduct = products.find((item) => {
-      let productEan = '';
-      if (item.items?.[0]?.ean) {
-        productEan = item.items[0].ean;
-      } else if (item.items?.[0]?.referenceId) {
-        const refId = item.items[0].referenceId.find((ref) => ref.Key === 'RefId');
-        if (refId) {
-          productEan = refId.Value;
-        }
-      }
-      return productEan === ean;
-    });
-
-    if (!matchingProduct) {
-      return null;
-    }
-
-    console.log(`Found product in general search: ${matchingProduct.productName}`);
-    return transformProduct(matchingProduct, ean);
-  } catch (error) {
-    console.error('Error in general product search:', error);
-    return null;
-  }
-}
-
-// Function to search by product name
-async function searchByProductName(productName) {
-  try {
-    console.log(`Searching by product name: ${productName}`);
-    
-    // Use the direct catalog API
-    const searchUrl = `https://www.maxipali.co.cr/api/catalog_system/pub/products/search/${encodeURIComponent(productName)}?map=ft&_from=0&_to=20`;
-    
-    // Add headers to mimic a browser request
-    const headers = {
-      'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-      'Accept': 'application/json',
-      'Accept-Language': 'es-CR,es;q=0.9,en-US;q=0.8,en;q=0.7',
-      'Referer': 'https://www.maxipali.co.cr/buscar?q=' + encodeURIComponent(productName),
-      'Origin': 'https://www.maxipali.co.cr',
-      'Connection': 'keep-alive'
-    };
-    
-    // Make the API request
-    const response = await axios.get(searchUrl, { 
-      headers,
-      timeout: 30000 // 30 seconds timeout
-    });
-    
-    // Process the response
-    if (response.data && Array.isArray(response.data) && response.data.length > 0) {
-      // Find the Bimbo Cero Cero Blanco product
-      const bimboProduct = response.data.find(product => 
-        product.productName.toLowerCase().includes('bimbo') && 
-        product.productName.toLowerCase().includes('cero') && 
-        product.productName.toLowerCase().includes('blanco')
-      );
-      
-      if (bimboProduct) {
-        console.log(`Found product by name: ${bimboProduct.productName}`);
-        
-        // Get the EAN from the product
-        let ean = '7441029522686'; // Default to the known EAN
-        if (bimboProduct.items?.[0]?.ean) {
-          ean = bimboProduct.items[0].ean;
-        }
-        
-        // Transform the product
-        return {
-          id: bimboProduct.productId || uuidv4(),
-          name: bimboProduct.productName || 'Unknown Product',
-          brand: bimboProduct.brand || 'BIMBO',
-          description: bimboProduct.description || 'Pan blanco sin azúcar añadida',
-          price: bimboProduct.items?.[0]?.sellers?.[0]?.commertialOffer?.Price || 2100,
-          imageUrl: bimboProduct.items?.[0]?.images?.[0]?.imageUrl || 'https://placehold.co/400x400?text=No+Image',
-          store: 'MaxiPali',
-          url: bimboProduct.link || `https://www.maxipali.co.cr/${bimboProduct.linkText}/p`,
-          category: 'abarrotes',
-          ean: ean
-        };
-      }
-    }
-    
-    return null;
-  } catch (error) {
-    console.error('Error in product name search:', error);
-    return null;
-  }
-}
-
-// Function to transform a product from the API to our Product type
-function transformProduct(matchingProduct, ean) {
-  const price = matchingProduct.items?.[0]?.sellers?.[0]?.commertialOffer?.Price || 0;
-  const imageUrl = matchingProduct.items?.[0]?.images?.[0]?.imageUrl || null;
-
-  return {
-    id: matchingProduct.productId || uuidv4(),
-    name: matchingProduct.productName || 'Unknown Product',
-    brand: matchingProduct.brand || 'Unknown Brand',
-    description: matchingProduct.description || '',
-    price: price,
-    imageUrl: imageUrl || 'https://placehold.co/400x400?text=No+Image',
-    store: 'MaxiPali',
-    url: matchingProduct.link || `https://www.maxipali.co.cr/${matchingProduct.linkText}/p`,
-    category: 'abarrotes',
-    ean: ean
-  };
-} 

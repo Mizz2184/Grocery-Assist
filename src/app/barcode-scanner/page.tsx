@@ -4,8 +4,19 @@ import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useZxing } from 'react-zxing';
 import axios from 'axios';
-import { X, Zap, Check, Keyboard, Plus } from 'lucide-react';
-import { Product } from '@/types/product';
+import {
+  X,
+  Zap,
+  Check,
+  Keyboard,
+  Plus,
+  RotateCcw,
+  ExternalLink,
+  Award,
+  Info,
+  Store,
+} from 'lucide-react';
+import { BarcodeLookupResult } from '@/types/product';
 import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
@@ -17,7 +28,7 @@ export default function BarcodeScannerPage() {
   const { user, getAccessToken } = useAuth();
   const { formatPrice, groceryListCount, setGroceryListCount, t } = useAppContext();
 
-  const [product, setProduct] = useState<Product | null>(null);
+  const [result, setResult] = useState<BarcodeLookupResult | null>(null);
   const [detectedCode, setDetectedCode] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +40,9 @@ export default function BarcodeScannerPage() {
   const [adding, setAdding] = useState(false);
 
   const { ref, torch } = useZxing({
-    onDecodeResult(result) {
-      if (isScanning) {
-        handleLookup(result.getText());
+    onDecodeResult(decodeResult) {
+      if (isScanning && !loading && !result) {
+        handleLookup(decodeResult.getText());
       }
     },
     onError(err) {
@@ -50,7 +61,14 @@ export default function BarcodeScannerPage() {
         );
       }
     },
-    paused: !isScanning || !!product || loading || cameraPermissionDenied || showManualModal,
+    constraints: {
+      video: {
+        facingMode: 'environment',
+        width: { min: 640, ideal: 1280, max: 1920 },
+        height: { min: 480, ideal: 720, max: 1080 },
+      },
+    },
+    paused: !isScanning || !!result || loading || cameraPermissionDenied || showManualModal,
   });
 
   useEffect(() => {
@@ -72,8 +90,15 @@ export default function BarcodeScannerPage() {
     }
   };
 
+  const resetScanner = () => {
+    setResult(null);
+    setDetectedCode(null);
+    setError(null);
+    setIsScanning(true);
+  };
+
   async function handleLookup(ean: string) {
-    const clean = ean.trim();
+    const clean = ean.trim().replace(/\s+/g, '');
     if (!clean || loading) return;
 
     setIsScanning(false);
@@ -82,35 +107,39 @@ export default function BarcodeScannerPage() {
     setDetectedCode(clean);
 
     try {
-      const response = await axios.get(`/api/products/barcode/${encodeURIComponent(clean)}`);
+      const response = await axios.get<BarcodeLookupResult>(
+        `/api/products/barcode/${encodeURIComponent(clean)}`
+      );
       if (response.status === 200 && response.data) {
-        setProduct({
-          ...response.data,
-          store: response.data.store || 'Maxi Palí',
-          barcode: clean,
-        });
+        setResult(response.data);
       } else {
         throw new Error('Not found');
       }
-    } catch {
+    } catch (err: any) {
+      const serverMsg = err?.response?.data?.error;
       setError(
-        t(
-          `No product found for barcode ${clean}. Try scanning again.`,
-          `No se encontró el código ${clean}. Intenta de nuevo.`
-        )
+        serverMsg && err?.response?.status === 400
+          ? t(
+              'Invalid barcode. Enter 8 to 14 numeric digits.',
+              'Código inválido. Ingresa entre 8 y 14 dígitos.'
+            )
+          : t(
+              `No product found for barcode ${clean}. Try scanning again or check the digits.`,
+              `No se encontró el código ${clean}. Intenta de nuevo o verifica los dígitos.`
+            )
       );
       setTimeout(() => {
         setError(null);
         setDetectedCode(null);
         setIsScanning(true);
-      }, 2500);
+      }, 3000);
     } finally {
       setLoading(false);
     }
   }
 
   const handleAddToList = async () => {
-    if (!product) return;
+    if (!result) return;
     if (!user) {
       router.push('/login');
       return;
@@ -127,18 +156,27 @@ export default function BarcodeScannerPage() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(product),
+        body: JSON.stringify({
+          id: result.id,
+          name: result.name,
+          brand: result.brand,
+          description: result.description,
+          price: result.price,
+          imageUrl: result.imageUrl,
+          store: result.cheapestStore?.store || result.store,
+          ean: result.ean || detectedCode || '',
+          category: result.category,
+          url: result.cheapestStore?.url || result.url,
+        }),
       });
       if (!res.ok) throw new Error('Failed');
 
       setGroceryListCount(groceryListCount + 1);
       toast({
         title: t('Added to My List', 'Agregado a Mi Lista'),
-        description: product.name,
+        description: `${result.name} · ${result.cheapestStore?.store || result.store}`,
       });
-      setProduct(null);
-      setDetectedCode(null);
-      setIsScanning(true);
+      resetScanner();
     } catch {
       toast({
         title: t('Could not add item', 'No se pudo agregar'),
@@ -149,10 +187,13 @@ export default function BarcodeScannerPage() {
     }
   };
 
-  const storeInfo = getStoreInfo(product?.store);
-  const lowestPrice = Number(product?.price) || 0;
-  const highestPrice = Math.round(lowestPrice * 1.24);
-  const fallbackImg = getFallbackProductImage(product?.name, product?.category);
+  const fallbackImg = getFallbackProductImage(result?.name, result?.category);
+  const comparisons = result?.storeComparisons || [];
+  const lowestPrice = result?.cheapestStore?.price ?? result?.price ?? 0;
+  const cheapestStores = comparisons.filter((c) => c.isCheapest);
+  const highestOffer =
+    comparisons.length > 1 ? comparisons[comparisons.length - 1] : null;
+  const savings = result?.savings || 0;
 
   return (
     <div className="min-h-dvh flex flex-col bg-[var(--camera)] text-white relative overflow-hidden">
@@ -160,7 +201,7 @@ export default function BarcodeScannerPage() {
       {!cameraPermissionDenied && (
         <video
           ref={ref}
-          className="absolute inset-0 w-full h-full object-cover opacity-55"
+          className="absolute inset-0 w-full h-full object-cover opacity-60"
           muted
           playsInline
         />
@@ -171,19 +212,19 @@ export default function BarcodeScannerPage() {
         <button
           type="button"
           onClick={() => router.back()}
-          className="w-11 h-11 rounded-full bg-white/15 grid place-items-center text-white"
+          className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-sm grid place-items-center text-white"
           aria-label={t('Close', 'Cerrar')}
         >
           <X size={20} />
         </button>
-        <span className="text-[18px] font-semibold">
+        <span className="text-[18px] font-semibold drop-shadow-sm">
           {t('Scan barcode', 'Escanear código')}
         </span>
         <button
           type="button"
           onClick={toggleTorch}
-          className={`w-11 h-11 rounded-full grid place-items-center ${
-            torchOn ? 'bg-[var(--action)] text-white' : 'bg-white/15 text-white'
+          className={`w-11 h-11 rounded-full grid place-items-center backdrop-blur-sm ${
+            torchOn ? 'bg-[var(--action)] text-white' : 'bg-black/35 text-white'
           }`}
           aria-label={t('Flash', 'Linterna')}
         >
@@ -191,125 +232,283 @@ export default function BarcodeScannerPage() {
         </button>
       </div>
 
-      <p className="relative z-10 text-center text-[13px] text-white/80 mt-1 px-4">
-        {t('Point at the barcode on any product', 'Apunta al código de barras de cualquier producto')}
-      </p>
+      {!result && (
+        <>
+          <p className="relative z-10 text-center text-[13px] text-white/85 mt-1 px-4">
+            {t(
+              'Point at the barcode on any product',
+              'Apunta al código de barras de cualquier producto'
+            )}
+          </p>
 
-      {/* Viewfinder */}
-      <div className="relative z-10 w-[270px] h-[200px] mx-auto mt-8">
-        <svg
-          width="270"
-          height="200"
-          viewBox="0 0 270 200"
-          fill="none"
-          stroke="var(--leaf)"
-          strokeWidth="5"
-          strokeLinecap="round"
-        >
-          <path d="M4 40V14a10 10 0 0 1 10-10h26M230 4h26a10 10 0 0 1 10 10v26M266 160v26a10 10 0 0 1-10 10h-26M40 196H14a10 10 0 0 1-10-10v-26" />
-        </svg>
-        <div
-          className="absolute left-4 right-4 top-1/2 h-0.5 bg-[var(--action)]"
-          style={{ boxShadow: '0 0 12px 2px var(--action)' }}
-        />
-      </div>
+          {/* Viewfinder */}
+          <div className="relative z-10 w-[270px] h-[200px] mx-auto mt-8">
+            <svg
+              width="270"
+              height="200"
+              viewBox="0 0 270 200"
+              fill="none"
+              stroke="var(--leaf)"
+              strokeWidth="5"
+              strokeLinecap="round"
+            >
+              <path d="M4 40V14a10 10 0 0 1 10-10h26M230 4h26a10 10 0 0 1 10 10v26M266 160v26a10 10 0 0 1-10 10h-26M40 196H14a10 10 0 0 1-10-10v-26" />
+            </svg>
+            <div
+              className="absolute left-4 right-4 top-1/2 h-0.5 bg-[var(--action)]"
+              style={{ boxShadow: '0 0 12px 2px var(--action)' }}
+            />
+          </div>
+        </>
+      )}
 
-      {/* Detected / Status Chip */}
-      <div className="relative z-10 flex justify-center mt-5 px-4">
+      {/* Status Chip */}
+      <div className="relative z-10 flex justify-center mt-4 px-4">
         {loading ? (
-          <span className="sa-badge bg-white/15 text-white h-[30px] px-3">
-            {t('Looking up barcode…', 'Buscando producto…')}
+          <span className="sa-badge bg-black/50 backdrop-blur-sm text-white h-[32px] px-3.5">
+            {t('Checking stores for lowest price…', 'Buscando el mejor precio en tiendas…')}
           </span>
-        ) : detectedCode ? (
-          <span className="sa-badge bg-white/15 text-white h-[30px] px-3">
+        ) : detectedCode && !result && !error ? (
+          <span className="sa-badge bg-black/50 backdrop-blur-sm text-white h-[32px] px-3.5">
             <Check size={14} strokeWidth={2.6} />
             {detectedCode} {t('detected', 'detectado')}
           </span>
         ) : error ? (
-          <span className="sa-badge bg-[var(--coral)] text-[var(--discount)] h-auto py-1.5 px-3 text-center">
+          <span className="sa-badge bg-[var(--coral)] text-[var(--discount)] h-auto py-2 px-3.5 text-center max-w-[340px]">
             {error}
           </span>
         ) : null}
       </div>
 
-      {/* Bottom Sheet (Screen 10) */}
-      <div className="mt-auto relative z-20 bg-[var(--surface)] text-[var(--ink)] rounded-t-[28px] px-4 pt-2.5 pb-safe">
-        <div className="sa-grab" />
+      {/* Bottom Sheet */}
+      <div
+        className={`mt-auto relative z-20 bg-[var(--surface)] text-[var(--ink)] rounded-t-[28px] px-4 pt-2.5 shadow-2xl ${
+          result ? 'max-h-[82dvh] flex flex-col' : 'pb-safe'
+        }`}
+      >
+        <div className="sa-grab flex-none" />
 
-        {product ? (
+        {result ? (
           <>
-            <div className="flex items-center gap-3">
-              <div className="w-[72px] h-[72px] rounded-[16px] bg-[var(--canvas)] grid place-items-center flex-none overflow-hidden">
-                <img
-                  src={product.imageUrl || fallbackImg}
-                  alt={product.name}
-                  onError={(e) => {
-                    (e.currentTarget as HTMLImageElement).src = fallbackImg;
-                  }}
-                  className="w-14 h-14 object-contain"
-                />
+            <div className="overflow-y-auto flex-1 pr-0.5 pb-4 space-y-4">
+              {/* Product Hero */}
+              <div className="flex items-start gap-3.5 pt-1">
+                <div className="w-[82px] h-[82px] rounded-[18px] bg-white border border-[var(--border)] grid place-items-center flex-none overflow-hidden p-1.5">
+                  <img
+                    src={result.imageUrl || fallbackImg}
+                    alt={result.name}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = fallbackImg;
+                    }}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                    <span className="sa-badge sa-badge-stock text-[11px]">
+                      {result.source === 'open_food_facts'
+                        ? t('Global barcode', 'Código global')
+                        : t('Verified in store', 'Verificado en tienda')}
+                    </span>
+                    <span className="text-[11px] font-mono text-[var(--ink-muted)] bg-[var(--canvas)] px-2 py-0.5 rounded-full">
+                      {result.ean || detectedCode}
+                    </span>
+                  </div>
+                  <h2 className="text-[17px] font-bold text-[var(--ink)] leading-snug line-clamp-2">
+                    {result.name}
+                  </h2>
+                  {(result.brand || result.category) && (
+                    <p className="t-meta mt-0.5 truncate">
+                      {[result.brand, result.category].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                </div>
               </div>
-              <div className="flex-1 min-w-0">
-                <span className="sa-badge sa-badge-stock mb-1">
-                  {t('Found in store', 'Encontrado')}
-                </span>
-                <h2 className="text-[16px] font-bold text-[var(--ink)] truncate">
-                  {product.name}
-                </h2>
-                <p className="t-meta truncate">
-                  {[product.brand, product.category].filter(Boolean).join(' · ')}
+
+              {/* Best Price & Cheapest Store Callout */}
+              {lowestPrice > 0 && result.cheapestStore ? (
+                <div className="rounded-[18px] bg-[var(--mint)] p-3.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--brand-green)]">
+                      <Award size={15} className="flex-none" />
+                      <span className="truncate">
+                        {cheapestStores.length > 1
+                          ? `${t('Cheapest at', 'Más barato en')} ${cheapestStores
+                              .map((s) => s.store)
+                              .join(', ')}`
+                          : `${t('Cheapest at', 'Más barato en')} ${result.cheapestStore.store}`}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-2 mt-1">
+                      <b className="num text-[24px] font-extrabold text-[var(--brand-green)] leading-none">
+                        {formatPrice(lowestPrice)}
+                      </b>
+                      {result.listPrice && result.listPrice > lowestPrice && (
+                        <span className="num text-[13px] line-through text-[var(--ink-muted)]">
+                          {formatPrice(result.listPrice)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {savings > 0 && highestOffer ? (
+                    <div className="text-right flex-none">
+                      <span className="sa-badge sa-badge-low text-[11px] font-bold">
+                        {t('Save', 'Ahorras')} {formatPrice(savings)}
+                      </span>
+                      <div className="text-[11px] text-[var(--ink-muted)] mt-1">
+                        {t('vs', 'vs')} {highestOffer.store}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="rounded-[18px] bg-[var(--canvas)] p-3.5 text-[13px] text-[var(--ink-muted)]">
+                  {t(
+                    'Product identified, but no live Costa Rica supermarket price was found for this barcode.',
+                    'Producto identificado, pero no se encontró precio activo en supermercados de Costa Rica.'
+                  )}
+                </div>
+              )}
+
+              {/* Product Description */}
+              <div className="rounded-[16px] bg-[var(--canvas)] p-3.5">
+                <div className="flex items-center gap-1.5 text-[12px] font-bold uppercase tracking-wide text-[var(--ink-muted)] mb-1.5">
+                  <Info size={14} />
+                  <span>{t('Description', 'Descripción')}</span>
+                </div>
+                <p className="text-[13.5px] leading-relaxed text-[var(--ink)]">
+                  {result.description
+                    ? result.description
+                    : t(
+                        'No detailed description provided by the store catalog.',
+                        'La tienda no incluye una descripción detallada para este producto.'
+                      )}
                 </p>
               </div>
+
+              {/* Store-by-Store Price Comparison */}
+              {comparisons.length > 0 && (
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-1.5">
+                      <Store size={15} className="text-[var(--brand-green)]" />
+                      <span className="text-[14px] font-bold text-[var(--ink)]">
+                        {t('Compare across stores', 'Comparar precios por tienda')}
+                      </span>
+                    </div>
+                    <span className="t-meta">
+                      {comparisons.length}{' '}
+                      {comparisons.length === 1
+                        ? t('store', 'tienda')
+                        : t('stores', 'tiendas')}
+                    </span>
+                  </div>
+
+                  <div className="sa-group">
+                    {comparisons.map((offer) => {
+                      const storeInfo = getStoreInfo(offer.storeId);
+                      const diff = offer.price - lowestPrice;
+                      return (
+                        <div
+                          key={`${offer.storeId}-${offer.productName}`}
+                          className={`sa-srow py-3 px-3.5 ${
+                            offer.isCheapest ? 'bg-[var(--mint)]/45' : ''
+                          }`}
+                        >
+                          <span className={`sa-mono xs ${storeInfo.monoClass}`}>
+                            {storeInfo.shortCode}
+                          </span>
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[14px] font-semibold text-[var(--ink)] truncate">
+                                {offer.store}
+                              </span>
+                              {offer.isCheapest && (
+                                <span className="sa-badge sa-badge-low text-[10px] py-0.5 px-2">
+                                  {t('Cheapest', 'Más barato')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11.5px] text-[var(--ink-muted)] truncate">
+                              {offer.isCheapest
+                                ? offer.matchType === 'exact_ean'
+                                  ? t('Exact barcode match', 'Coincidencia exacta')
+                                  : t('Matched product', 'Producto equivalente')
+                                : `+${formatPrice(diff)} ${t('more expensive', 'más caro')}`}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2 flex-none">
+                            <b
+                              className={`num text-[15px] ${
+                                offer.isCheapest
+                                  ? 'text-[var(--brand-green)]'
+                                  : 'text-[var(--ink)]'
+                              }`}
+                            >
+                              {formatPrice(offer.price)}
+                            </b>
+                            {offer.url && (
+                              <a
+                                href={offer.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                aria-label={`${t('Open', 'Abrir')} ${offer.store}`}
+                                className="w-11 h-11 rounded-full bg-[var(--canvas)] grid place-items-center text-[var(--ink-muted)] hover:text-[var(--brand-green)]"
+                              >
+                                <ExternalLink size={15} />
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="flex gap-2 my-3.5">
-              <div className="flex-1 rounded-[16px] bg-[var(--mint)] px-3 py-2.5">
-                <div className="t-meta">
-                  {t('Lowest', 'Más bajo')} · {storeInfo.name}
-                </div>
-                <b className="num text-[18px] font-bold text-[var(--brand-green)]">
-                  {formatPrice(lowestPrice)}
-                </b>
-              </div>
-              <div className="flex-1 rounded-[16px] bg-[var(--canvas)] px-3 py-2.5">
-                <div className="t-meta">
-                  {t('Est. highest', 'Más alto est.')} · Auto Mercado
-                </div>
-                <b className="num text-[18px] font-bold text-[var(--ink)]">
-                  {formatPrice(highestPrice)}
-                </b>
-              </div>
-            </div>
-
-            <div className="flex gap-3">
+            {/* Bottom Actions */}
+            <div className="flex gap-2.5 pt-3 border-t border-[var(--border)] pb-safe flex-none bg-[var(--surface)]">
+              <button
+                type="button"
+                onClick={resetScanner}
+                className="sa-btn sa-btn-ghost flex-1 px-3"
+                aria-label={t('Scan again', 'Escanear otro')}
+              >
+                <RotateCcw size={18} />
+                <span>{t('Scan', 'Otro')}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setShowManualModal(true)}
-                className="sa-btn sa-btn-ghost flex-1"
+                className="sa-btn sa-btn-ghost flex-1 px-3"
+                aria-label={t('Type code', 'Código')}
               >
-                <Keyboard size={20} />
-                <span>{t('Type code', 'Código')}</span>
+                <Keyboard size={18} />
+                <span>{t('Code', 'Código')}</span>
               </button>
-              <button
-                type="button"
-                onClick={handleAddToList}
-                disabled={adding}
-                className="sa-btn sa-btn-action flex-[1.4]"
-              >
-                <Plus size={20} strokeWidth={2.4} />
-                <span>{adding ? t('Adding…', 'Agregando…') : t('Add to List', 'Agregar')}</span>
-              </button>
+              {lowestPrice > 0 && (
+                <button
+                  type="button"
+                  onClick={handleAddToList}
+                  disabled={adding}
+                  className="sa-btn sa-btn-action flex-[1.6] px-3"
+                >
+                  <Plus size={18} strokeWidth={2.4} />
+                  <span>{adding ? t('Adding…', 'Agregando…') : t('Add to List', 'Agregar')}</span>
+                </button>
+              )}
             </div>
           </>
         ) : (
           <div className="pb-2">
             <p className="text-[15px] font-semibold text-[var(--ink)] text-center">
-              {t('Ready to scan Costa Rica EAN barcodes', 'Listo para escanear códigos EAN')}
+              {t('Ready to scan product barcodes', 'Listo para escanear códigos de barras')}
             </p>
             <p className="t-body text-center mt-1 mb-4">
               {t(
-                'Hold your camera steady over the barcode, or type the digits manually.',
-                'Mantén la cámara firme sobre el código o ingrésalo manualmente.'
+                'Scan to view the product photo, description, price, and which store has it cheapest.',
+                'Escanea para ver la foto, descripción, precio y en qué tienda está más barato.'
               )}
             </p>
             <button
@@ -343,6 +542,7 @@ export default function BarcodeScannerPage() {
               onSubmit={(e) => {
                 e.preventDefault();
                 setShowManualModal(false);
+                setResult(null);
                 handleLookup(manualCode);
               }}
               className="space-y-3"
