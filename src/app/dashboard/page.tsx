@@ -15,7 +15,9 @@ import {
   TrendingUp,
   Plus,
   Check,
+  Receipt,
 } from 'lucide-react';
+import { loadUserReceipts } from '@/lib/receiptStorage';
 import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppFamily } from '@/contexts/FamilyContext';
@@ -149,7 +151,18 @@ export default function DashboardPage() {
           })
           .reduce((acc, item) => acc + (Number(item.price) || 0) * (item.quantity || 1), 0);
 
-        setMonthlySpending(monthTotal);
+        const receipts = await loadUserReceipts(userId, token);
+        const receiptMonthTotal = receipts
+          .filter((r) => {
+            if (!r.created_at) return true;
+            const d = new Date(r.created_at);
+            return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+          })
+          .reduce((acc, r) => acc + (Number(r.total) || 0), 0);
+
+        if (active) {
+          setMonthlySpending(receiptMonthTotal > 0 ? receiptMonthTotal : monthTotal);
+        }
 
         const existingMap: Record<string, boolean> = {};
         items.forEach((item) => {
@@ -397,6 +410,25 @@ export default function DashboardPage() {
           {formatPrice(estimatedSaved)} {t('saved', 'ahorrado')}
         </span>
       </div>
+
+      {/* Receipt Scanner Quick Action */}
+      <Link
+        href="/receipts"
+        className="mt-3 flex items-center gap-3 bg-[var(--surface)] rounded-[20px] px-4 py-3 border border-[var(--border)]/60"
+      >
+        <span className="w-10 h-10 rounded-[12px] bg-[var(--mint)] text-[var(--brand-green)] grid place-items-center flex-none">
+          <Receipt size={20} />
+        </span>
+        <div className="flex-1 min-w-0">
+          <b className="text-[14px] font-bold text-[var(--ink)] block truncate">
+            {t('Scan a store receipt', 'Escanear un recibo')}
+          </b>
+          <span className="t-meta block truncate">
+            {t('Save products, prices & totals from your photo', 'Guarda productos y precios desde una foto')}
+          </span>
+        </div>
+        <ChevronRight size={18} className="text-[var(--ink-muted)] flex-none" />
+      </Link>
 
       {/* Popular this week */}
       <div className="flex items-center justify-between mt-5 mb-3">

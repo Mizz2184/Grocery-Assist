@@ -13,6 +13,7 @@ const TAB_BAR_ROUTES = [
   '/dashboard',
   '/product-search',
   '/grocery-list',
+  '/receipts',
   '/profile',
   '/settings',
   '/stores',

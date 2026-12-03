@@ -11,7 +11,7 @@ export default function TabBar() {
 
   const isHome = pathname === '/dashboard' || pathname === '/stores';
   const isSearch = pathname.startsWith('/product-search');
-  const isScan = pathname.startsWith('/barcode-scanner');
+  const isScan = pathname.startsWith('/barcode-scanner') || pathname.startsWith('/receipts');
   const isList = pathname.startsWith('/grocery-list');
   const isProfile =
     pathname.startsWith('/profile') ||

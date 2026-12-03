@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useZxing } from 'react-zxing';
 import axios from 'axios';
@@ -15,6 +16,8 @@ import {
   Award,
   Info,
   Store,
+  Receipt,
+  ScanBarcode,
 } from 'lucide-react';
 import { BarcodeLookupResult } from '@/types/product';
 import { useAppContext } from '@/contexts/AppContext';
@@ -234,7 +237,23 @@ export default function BarcodeScannerPage() {
 
       {!result && (
         <>
-          <p className="relative z-10 text-center text-[13px] text-white/85 mt-1 px-4">
+          <div className="relative z-10 flex justify-center mt-1 px-4">
+            <div className="inline-flex items-center gap-1 p-1 rounded-full bg-black/40 backdrop-blur-sm">
+              <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[var(--ink)] text-[12px] font-bold">
+                <ScanBarcode size={14} />
+                {t('Barcode', 'Código')}
+              </span>
+              <Link
+                href="/receipts"
+                className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full text-white/90 hover:text-white text-[12px] font-semibold"
+              >
+                <Receipt size={14} />
+                {t('Receipt', 'Recibo')}
+              </Link>
+            </div>
+          </div>
+
+          <p className="relative z-10 text-center text-[13px] text-white/85 mt-2 px-4">
             {t(
               'Point at the barcode on any product',
               'Apunta al código de barras de cualquier producto'

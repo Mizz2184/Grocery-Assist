@@ -16,6 +16,7 @@ import {
   Store,
   Search,
   ScanBarcode,
+  Receipt,
 } from 'lucide-react';
 import { Product } from '@/types/product';
 import { useAppContext } from '@/contexts/AppContext';
@@ -333,6 +334,10 @@ export default function GroceryListPage() {
               <ScanBarcode size={20} />
               <span>{t('Scan a barcode', 'Escanear código')}</span>
             </Link>
+            <Link href="/receipts" className="sa-btn sa-btn-ghost w-[240px] mt-2.5">
+              <Receipt size={20} />
+              <span>{t('Scan a receipt', 'Escanear recibo')}</span>
+            </Link>
           </div>
         )}
 
@@ -346,18 +351,27 @@ export default function GroceryListPage() {
                 </b>{' '}
                 {t('picked up', 'recogidos')}
               </span>
-              <button
-                type="button"
-                onClick={() => setGroupByStore(!groupByStore)}
-                className="text-[13px] font-medium text-[var(--ink-muted)] inline-flex items-center gap-1"
-              >
-                <span>
-                  {groupByStore
-                    ? t('Grouped by store', 'Agrupado por tienda')
-                    : t('Group by store', 'Agrupar por tienda')}
-                </span>
-                <ChevronDown size={14} strokeWidth={2.4} />
-              </button>
+              <div className="flex items-center gap-3">
+                <Link
+                  href="/receipts"
+                  className="text-[13px] font-semibold text-[var(--brand-green)] inline-flex items-center gap-1"
+                >
+                  <Receipt size={14} />
+                  <span>{t('Receipt', 'Recibo')}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setGroupByStore(!groupByStore)}
+                  className="text-[13px] font-medium text-[var(--ink-muted)] inline-flex items-center gap-1"
+                >
+                  <span>
+                    {groupByStore
+                      ? t('Grouped by store', 'Agrupado por tienda')
+                      : t('Group by store', 'Agrupar por tienda')}
+                  </span>
+                  <ChevronDown size={14} strokeWidth={2.4} />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-3 mb-5">
