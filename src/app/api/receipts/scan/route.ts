@@ -1,24 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStoreInfo, normalizeStoreId } from '@/lib/stores';
+import { parseReceiptNumber } from '@/lib/receiptParser';
 import { ParsedReceiptData, ReceiptLineItem } from '@/types/receipt';
 
-const RECEIPT_EXTRACTION_PROMPT = `You are an expert Costa Rica grocery receipt reader. Read EVERY single item on this receipt image with 100% precision.
+export const maxDuration = 60;
 
-Important Costa Rica receipt rules:
+const RECEIPT_EXTRACTION_PROMPT = `You are an expert Costa Rica grocery receipt reader. Read EVERY single item on this receipt image with 100% accuracy.
+
+Costa Rica receipt rules:
 1. Maxi Pali / Mas x Menos / Walmart (Corporacion Supermercados Unidos):
-   - Items often appear as: "<NAME> <11-12 DIGIT BARCODE> <LINE_TOTAL> G"
-   - Multi-quantity items appear across 2 lines: line 1 has "<NAME> <BARCODE>", line 2 has "<QTY> X ¢<UNIT_PRICE> <LINE_TOTAL> G".
-   - Weighted items appear across 2 lines: line 1 has "<NAME> <CODE>", line 2 has "<WEIGHT_KG>Kg A <PRICE_PER_KG>/Kg <LINE_TOTAL> G".
-   - Discount lines right below an item like "PROMO AC06 -1,170" belong to that previous item: subtract the discount from that item's lineTotal and put the positive discount amount in "discount".
+   - Single items: "<NAME> <11-12 DIGIT BARCODE> <LINE_TOTAL> G"
+   - Multi-qty items span 2 lines: line 1 "<NAME> <BARCODE>", line 2 "<QTY> X ¢<UNIT_PRICE> <LINE_TOTAL> G".
+   - Weighted items span 2 lines: line 1 "<NAME> <CODE>", line 2 "<WEIGHT_KG>Kg A <PRICE_PER_KG>/Kg <LINE_TOTAL> G".
+   - Discount lines right below an item like "PROMO AC06 -1,170" belong to that previous item: put the positive discount amount in "discount" and the net paid amount (after discount) in "lineTotal".
 2. Auto Mercado:
    - Items appear as: "<QTY_OR_WEIGHT> <PRODUCT_NAME> <LINE_TOTAL.00> [G/E/M/C/O]".
-   - Duplicate lines are separate purchases—keep every line item!
-3. Never include Subtotal, Total, IVA tax breakdown rows, Tarjeta payment rows, Clave Numerica, or Tiquete Electronico lines as items.
-4. Preserve all numbers accurately in Costa Rican colones (integers or decimals as printed; e.g. "2,900" is 2900, "3,145.00" is 3145).
+   - Duplicate lines are separate purchases — include EVERY line!
+3. Never include Subtotal, Total, IVA tax breakdown rows, Tarjeta payment lines, Clave Numerica, or Tiquete Electronico lines as items.
+4. Use clean plain numbers (no commas) for quantities and prices (e.g. 2900 not "2,900", 3145 not "3,145.00").
 
-Return ONLY valid JSON matching this exact shape:
+Return ONLY a valid JSON object matching this exact schema:
 {
-  "store": "Maxi Palí" | "Auto Mercado" | "Más x Menos" | "Walmart" | "PriceSmart" | string,
+  "store": "Maxi Palí" | "Auto Mercado" | "Más x Menos" | "Walmart" | "PriceSmart",
   "branch": string | null,
   "purchaseDate": string | null,
   "subtotal": number | null,
@@ -37,16 +40,32 @@ Return ONLY valid JSON matching this exact shape:
   ]
 }`;
 
+const GEMINI_VISION_MODELS = [
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+];
+
 function extractJsonObject(text: string): any {
   const cleaned = text
     .replace(/^```json\s*/i, '')
     .replace(/^```\s*/i, '')
     .replace(/```\s*$/i, '')
     .trim();
-  const start = cleaned.indexOf('{');
-  const end = cleaned.lastIndexOf('}');
-  const slice = start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-  return JSON.parse(slice);
+  const objStart = cleaned.indexOf('{');
+  const arrStart = cleaned.indexOf('[');
+  if (arrStart !== -1 && (objStart === -1 || arrStart < objStart)) {
+    const arrEnd = cleaned.lastIndexOf(']');
+    const slice = arrEnd > arrStart ? cleaned.slice(arrStart, arrEnd + 1) : cleaned;
+    return { items: JSON.parse(slice) };
+  }
+  const objEnd = cleaned.lastIndexOf('}');
+  const slice = objStart !== -1 && objEnd > objStart ? cleaned.slice(objStart, objEnd + 1) : cleaned;
+  const parsed = JSON.parse(slice);
+  if (Array.isArray(parsed)) return { items: parsed };
+  return parsed?.receipt || parsed;
 }
 
 function parseBase64Payload(input: string): { mimeType: string; base64: string } | null {
@@ -58,6 +77,12 @@ function parseBase64Payload(input: string): { mimeType: string; base64: string }
   return { mimeType: 'image/jpeg', base64: input };
 }
 
+function toNumber(val: unknown): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  if (typeof val === 'string') return parseReceiptNumber(val);
+  return 0;
+}
+
 function normalizeVisionResponse(raw: any): ParsedReceiptData {
   const storeId = normalizeStoreId(raw?.store);
   const storeInfo = getStoreInfo(storeId);
@@ -66,14 +91,11 @@ function normalizeVisionResponse(raw: any): ParsedReceiptData {
   const items: ReceiptLineItem[] = rawItems
     .filter((it: any) => it && (it.name || it.rawName))
     .map((it: any, idx: number) => {
-      const qty = Number(it.quantity) > 0 ? Number(it.quantity) : 1;
-      const lineTotal = Math.max(0, Number(it.lineTotal) || 0);
-      const unitPrice =
-        Number(it.unitPrice) > 0
-          ? Number(it.unitPrice)
-          : qty > 0
-          ? Math.round(lineTotal / qty)
-          : lineTotal;
+      const qtyRaw = toNumber(it.quantity);
+      const qty = qtyRaw > 0 ? qtyRaw : 1;
+      const lineTotal = Math.max(0, toNumber(it.lineTotal));
+      const unitPriceRaw = toNumber(it.unitPrice);
+      const discountRaw = Math.max(0, toNumber(it.discount));
       const barcode = it.barcode ? String(it.barcode).replace(/\D/g, '') : undefined;
 
       return {
@@ -83,26 +105,57 @@ function normalizeVisionResponse(raw: any): ParsedReceiptData {
         barcode: barcode && barcode.length >= 8 ? barcode : undefined,
         quantity: qty,
         unit: it.unit === 'kg' || qty % 1 !== 0 ? 'kg' : 'u',
-        unitPrice,
+        unitPrice:
+          unitPriceRaw > 0
+            ? unitPriceRaw
+            : qty > 0
+            ? Math.round(lineTotal / qty)
+            : lineTotal,
         lineTotal,
-        discount: Number(it.discount) > 0 ? Number(it.discount) : undefined,
+        discount: discountRaw > 0 ? discountRaw : undefined,
         matchConfidence: 'receipt_only',
       };
     });
 
-  const itemsSum = items.reduce((s, it) => s + (it.lineTotal || 0), 0);
-  const total = Number(raw?.total) > 0 ? Number(raw.total) : Number(raw?.subtotal) || itemsSum;
+  const subtotalVal = toNumber(raw?.subtotal);
+  const parsedTotal = toNumber(raw?.total);
+
+  // If the vision model returned gross lineTotal + separate discount, align net lineTotals to receipt total
+  if (parsedTotal > 0) {
+    const grossSum = items.reduce((s, it) => s + it.lineTotal, 0);
+    const netSum = items.reduce(
+      (s, it) => s + Math.max(0, it.lineTotal - (it.discount || 0)),
+      0
+    );
+    const hasDiscounts = items.some((it) => (it.discount || 0) > 0);
+    if (
+      hasDiscounts &&
+      Math.abs(netSum - parsedTotal) + 50 < Math.abs(grossSum - parsedTotal)
+    ) {
+      for (const it of items) {
+        if (it.discount && it.lineTotal > it.discount) {
+          it.lineTotal = Math.max(0, it.lineTotal - it.discount);
+          if (it.quantity > 0) {
+            it.unitPrice = Math.round(it.lineTotal / it.quantity);
+          }
+        }
+      }
+    }
+  }
+
+  const finalItemsSum = items.reduce((s, it) => s + (it.lineTotal || 0), 0);
+  const total = parsedTotal > 0 ? parsedTotal : subtotalVal > 0 ? subtotalVal : finalItemsSum;
 
   return {
     store: storeInfo.name,
     storeId,
     branch: raw?.branch ? String(raw.branch).trim() : undefined,
     purchaseDate: raw?.purchaseDate ? String(raw.purchaseDate).trim() : undefined,
-    subtotal: Number(raw?.subtotal) > 0 ? Number(raw.subtotal) : undefined,
+    subtotal: subtotalVal > 0 ? subtotalVal : undefined,
     total,
     currency: 'CRC',
     items,
-    rawText: `[AI Vision] Extracted ${items.length} items from ${storeInfo.name}`,
+    rawText: `[Gemini Vision] Extracted ${items.length} items from ${storeInfo.name}`,
   };
 }
 
@@ -110,43 +163,49 @@ async function scanWithGemini(
   apiKey: string,
   mimeType: string,
   base64: string
-): Promise<any> {
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+): Promise<{ parsed: any; model: string }> {
   let lastError = 'Gemini request failed';
 
-  for (const model of models) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: RECEIPT_EXTRACTION_PROMPT },
-                { inline_data: { mime_type: mimeType, data: base64 } },
-              ],
+  for (const model of GEMINI_VISION_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          apiKey
+        )}`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(32000),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: RECEIPT_EXTRACTION_PROMPT },
+                  { inline_data: { mime_type: mimeType, data: base64 } },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0,
+              responseMimeType: 'application/json',
             },
-          ],
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: 'application/json',
-          },
-        }),
-      }
-    );
+          }),
+        }
+      );
 
-    if (res.ok) {
-      const data = await res.json();
-      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      if (text) return extractJsonObject(text);
-    } else {
-      const errBody = await res.text();
-      lastError = `Gemini (${model}) ${res.status}: ${errBody.slice(0, 180)}`;
-      if (res.status === 400 || res.status === 401 || res.status === 403) break;
+      if (res.ok) {
+        const data = await res.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (text) {
+          return { parsed: extractJsonObject(text), model };
+        }
+      } else {
+        const errBody = await res.text();
+        lastError = `Gemini (${model}) ${res.status}: ${errBody.slice(0, 180)}`;
+        if (res.status === 401 || res.status === 403) break;
+      }
+    } catch (err: any) {
+      lastError = `Gemini (${model}): ${err?.message || 'timeout'}`;
     }
   }
 
@@ -162,6 +221,7 @@ async function scanWithOpenAiCompatible(
 ): Promise<any> {
   const res = await fetch(endpoint, {
     method: 'POST',
+    signal: AbortSignal.timeout(32000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`,
@@ -195,16 +255,21 @@ async function scanWithOpenAiCompatible(
   return extractJsonObject(content);
 }
 
+function isGeminiKey(key: string): boolean {
+  return key.startsWith('AIza') || key.startsWith('AQ.');
+}
+
 export async function GET() {
-  const configuredProvider = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
-    ? 'gemini'
-    : process.env.OPENAI_API_KEY
-    ? 'openai'
-    : process.env.OPENROUTER_API_KEY
-    ? 'openrouter'
-    : process.env.GROQ_API_KEY
-    ? 'groq'
-    : null;
+  const configuredProvider =
+    process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_API_KEY
+      ? 'gemini'
+      : process.env.OPENAI_API_KEY
+      ? 'openai'
+      : process.env.OPENROUTER_API_KEY
+      ? 'openrouter'
+      : process.env.GROQ_API_KEY
+      ? 'groq'
+      : null;
 
   return NextResponse.json({
     aiConfigured: Boolean(configuredProvider),
@@ -225,7 +290,7 @@ export async function POST(req: NextRequest) {
     const geminiKey =
       process.env.GEMINI_API_KEY ||
       process.env.GOOGLE_AI_API_KEY ||
-      (customKey.startsWith('AIza') ? customKey : '');
+      (isGeminiKey(customKey) ? customKey : '');
     const openaiKey =
       process.env.OPENAI_API_KEY ||
       (customKey.startsWith('sk-') && !customKey.startsWith('sk-or-') ? customKey : '');
@@ -244,10 +309,11 @@ export async function POST(req: NextRequest) {
     let provider = 'gemini';
 
     if (geminiKey) {
-      provider = 'gemini';
-      rawJson = await scanWithGemini(geminiKey, parsedImage.mimeType, parsedImage.base64);
+      const res = await scanWithGemini(geminiKey, parsedImage.mimeType, parsedImage.base64);
+      rawJson = res.parsed;
+      provider = res.model;
     } else if (openaiKey) {
-      provider = 'openai';
+      provider = 'gpt-4o-mini';
       rawJson = await scanWithOpenAiCompatible(
         'https://api.openai.com/v1/chat/completions',
         openaiKey,

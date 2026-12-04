@@ -562,7 +562,7 @@ export default function ReceiptsPage() {
                   type="password"
                   value={keyInput}
                   onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="AIza... or sk-..."
+                  placeholder="AQ... / AIza... / sk-..."
                   className="flex-1 h-10 rounded-[12px] bg-[var(--canvas)] border border-[var(--border)] px-3 text-[13px] text-[var(--ink)] outline-none"
                 />
                 <button type="submit" className="sa-btn sa-btn-primary sa-btn-sm px-4">
