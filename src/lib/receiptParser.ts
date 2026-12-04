@@ -1,8 +1,11 @@
 import { getStoreInfo, StoreId } from '@/lib/stores';
 import { ParsedReceiptData, ReceiptLineItem } from '@/types/receipt';
 
+const FOOTER_START_RE =
+  /^(SUBTOTAL|TOTAL\b|TARJETAS?|REFERENCIA\s+INTERNA|IVA\s*COBRADO|DESGLOCE|INDICATIVOS|IVA%|PRECIO\s+IVA|#\s*ARTS|ARTS\.?\s*VENDIDOS|TIQUETE\s+ELECTRONICO|CLAVE:|PARA\s+CONOCER)/i;
+
 const IGNORE_LINE_RE =
-  /^(CED\.?\s*JUR|TDA#|OP#|TE#|TR#|REFERENCIA|IVA\s*COBRADO|DESGLOCE|INDICATIVOS|TIQUETE|CLAVE|FECHA|GRACIAS|SERVICIO\s*AL|CAJA:|CAJERO:|TARJETAS?|SUBTOTAL|TOTAL\b|#\s*ARTS|ARTS\.?\s*VENDIDOS|AUT\s*MEDIANTE|CONSULTE|COBRA\s*AQUI|PARA\s*CONOCER|PARA\s*CAMBIOS|VISITE\s*LA|REGISTRO|EMITIDA|LA\s*RESOLUCION|VERSION|CODIGO:|HTTP|WWW\.|SAC@|G\s*1%|G\s*13%|IVA%|PRECIO\s+IVA)/i;
+  /^(CED\.?\s*JUR|TDA#|OP#|TE#|TR#|CAJA:|CAJERO:|GRACIAS|SERVICIO\s*AL|AUT\s*MEDIANTE|CONSULTE|COBRA\s*AQUI|PARA\s*CAMBIOS|VISITE\s*LA|REGISTRO|EMITIDA|LA\s*RESOLUCION|VERSION|CODIGO:|HTTP|WWW\.|SAC@|TEL\s*:|FECHA\s+Y\s+HORA|CORPORACION\s+SUPERMERCADOS|G\s*1%|G\s*13%|G=\d+%)/i;
 
 const MULTI_QTY_RE =
   /^\s*(\d+(?:[.,]\d+)?)\s*[xX×]\s*[¢c£€eE$]?\s*([\d.,]+)/;
@@ -21,22 +24,18 @@ export function parseReceiptNumber(raw: string): number {
   const negative = clean.startsWith('-');
   if (negative) clean = clean.slice(1);
 
-  // Format like 3,145.00 or 1,786.00 (comma thousands, dot decimal)
   if (/^\d{1,3}(?:,\d{3})+\.\d{2}$/.test(clean)) {
     const val = parseFloat(clean.replace(/,/g, ''));
     return negative ? -val : val;
   }
-  // Format like 3.145,00 (dot thousands, comma decimal)
   if (/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(clean)) {
     const val = parseFloat(clean.replace(/\./g, '').replace(',', '.'));
     return negative ? -val : val;
   }
-  // Format like 1,000 or 35,263 (CRC integer with comma thousands)
   if (/^\d{1,3}(?:,\d{3})+$/.test(clean)) {
     const val = parseInt(clean.replace(/,/g, ''), 10);
     return negative ? -val : val;
   }
-  // Format like 1.000 (CRC integer with dot thousands from OCR misreading comma as dot)
   if (/^\d{1,3}(?:\.\d{3})+$/.test(clean)) {
     const val = parseInt(clean.replace(/\./g, ''), 10);
     return negative ? -val : val;
@@ -56,7 +55,11 @@ export function detectReceiptStore(text: string): {
   const upper = text.toUpperCase();
 
   let storeId: StoreId = 'maxipali';
-  if (/AUTO\s*MERCADO|AUTOMERCADO/i.test(upper)) {
+  if (
+    /AUTO\s*MERCADO|AUTOMERCADO|800-800-AUTO|AUTOMERCADO\.CR|RIO\s*ORO|DESGLOCE\s+IVA|INDICATIVOS\s+IVA/i.test(
+      upper
+    )
+  ) {
     storeId = 'automercado';
   } else if (/MAXI\s*PALI|MAXIPALI/i.test(upper)) {
     storeId = 'maxipali';
@@ -76,15 +79,15 @@ export function detectReceiptStore(text: string): {
     .filter(Boolean);
 
   let branch: string | undefined;
-  for (let i = 0; i < Math.min(lines.length, 6); i++) {
+  for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i];
     if (/MAXI\s*PALI\s+([A-Z\s]{3,})/i.test(line)) {
       const m = line.match(/MAXI\s*PALI\s+([A-Z\s]{3,})/i);
       if (m?.[1]) branch = m[1].trim();
       break;
     }
-    if (storeId === 'automercado' && /^\(\s*([A-Z\s]{3,})\s*\)$/i.test(line)) {
-      const m = line.match(/^\(\s*([A-Z\s]{3,})\s*\)$/i);
+    if (storeId === 'automercado' && /\(\s*([A-Z\s]{3,})\s*\)/i.test(line)) {
+      const m = line.match(/\(\s*([A-Z\s]{3,})\s*\)/i);
       if (m?.[1]) branch = m[1].trim();
       break;
     }
@@ -94,8 +97,17 @@ export function detectReceiptStore(text: string): {
   return { store: info.name, storeId, branch };
 }
 
+function stripOcrLineNoise(line: string): string {
+  return line
+    .replace(/^[|\\/\[\](){}.•·"'`~_*=—–-]+\s*/g, '')
+    .replace(/^(?:[a-z]{1,3}|[A-Z][a-z]{1,3})\s+(?=[A-Z]{3,})/g, '')
+    .replace(/\s*[|\\/\[\]{}~_*—–]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function cleanProductName(raw: string): string {
-  return raw
+  return stripOcrLineNoise(raw)
     .replace(/\b\d{8,14}\b/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.%]+$/g, '')
@@ -109,7 +121,7 @@ function makeItemId(idx: number): string {
 export function parseReceiptText(rawText: string): ParsedReceiptData {
   const lines = rawText
     .split(/\r?\n/)
-    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .map((l) => stripOcrLineNoise(l))
     .filter(Boolean);
 
   const { store, storeId, branch } = detectReceiptStore(rawText);
@@ -118,12 +130,13 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
   let subtotal: number | undefined;
   let total = 0;
   let itemCountLabel: number | undefined;
+  let inFooter = false;
 
   const items: ReceiptLineItem[] = [];
   let pendingItem: ReceiptLineItem | null = null;
 
   const flushPending = () => {
-    if (pendingItem && (pendingItem.lineTotal > 0 || pendingItem.name.length >= 3)) {
+    if (pendingItem && (pendingItem.lineTotal > 0 || pendingItem.barcode)) {
       items.push(pendingItem);
     }
     pendingItem = null;
@@ -138,18 +151,19 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
       purchaseDate = dateMatch[1];
     }
 
-    // Extract totals
-    const subMatch = line.match(/SUBTOTAL\s*[¢c$]?\s*([\d.,]+)/i);
+    const subMatch = line.match(/SUBTOTAL\s*[¢c$€]?\s*([\d.,]+)/i);
     if (subMatch) {
       flushPending();
+      inFooter = true;
       const val = parseReceiptNumber(subMatch[1]);
       if (val > 0) subtotal = val;
       continue;
     }
 
-    const totMatch = line.match(/(?:^|\s)TOTAL\s*:?\s*[¢c$]?\s*([\d.,]+)/i);
+    const totMatch = line.match(/(?:^|\s)TOTAL\s*:?\s*[¢c$€]?\s*([\d.,]+)/i);
     if (totMatch && !/SUBTOTAL|PRECIO\s+IVA/i.test(line)) {
       flushPending();
+      inFooter = true;
       const val = parseReceiptNumber(totMatch[1]);
       if (val > 0) total = val;
       continue;
@@ -157,7 +171,20 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
 
     const artsMatch = line.match(/ARTS\.?\s*VENDIDOS\s*:?\s*(\d+)/i);
     if (artsMatch) {
+      flushPending();
+      inFooter = true;
       itemCountLabel = parseInt(artsMatch[1], 10);
+      continue;
+    }
+
+    if (FOOTER_START_RE.test(line)) {
+      flushPending();
+      inFooter = true;
+      continue;
+    }
+
+    // Never parse tax tables / payment lines / receipt keys after Subtotal/Total as products
+    if (inFooter || IGNORE_LINE_RE.test(line)) {
       continue;
     }
 
@@ -173,12 +200,6 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
           target.unitPrice = Math.round(target.lineTotal / target.quantity);
         }
       }
-      continue;
-    }
-
-    // Skip headers, footer, tax tables, URLs
-    if (IGNORE_LINE_RE.test(line)) {
-      flushPending();
       continue;
     }
 
@@ -214,23 +235,17 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
       continue;
     }
 
-    // Stop parsing line items once footer begins
-    if (/^(SUBTOTAL|TOTAL|TARJETAS?|TIQUETE|REFERENCIA)/i.test(line)) {
-      flushPending();
-      continue;
-    }
-
-    // Auto Mercado format: "<qty> <NAME> <PRICE.00> [G|E|M|C|O]"
+    // Auto Mercado format (or any qty-prefixed line): "<qty> <NAME> <PRICE> [G|E|M|C|O]"
     const autoMatch = line.match(
-      /^(\d+(?:[.,]\d+)?)\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{2,}?)\s+([\d]{1,3}(?:[.,]\d{3})*(?:\.\d{2})?)\s*[GEMCO6&€]?$/i
+      /^(\d+(?:[.,]\d+)?)\s+([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{2,}?)\s+([\d]{1,3}(?:[.,]\d{3})*(?:\.\d{2})?|\d{3,6}\.\d{2})\s*[GEMCO6&€]?$/i
     );
-    if (storeId === 'automercado' && autoMatch) {
-      flushPending();
+    if (autoMatch) {
       const qty = parseFloat(autoMatch[1].replace(',', '.')) || 1;
       const isWeight = /\bkg\b/i.test(autoMatch[2]) || qty % 1 !== 0;
       const name = cleanProductName(autoMatch[2]);
       const lineTotal = parseReceiptNumber(autoMatch[3]);
-      if (name.length >= 2 && lineTotal >= 50) {
+      if (name.length >= 3 && lineTotal >= 50 && lineTotal < 500000) {
+        flushPending();
         items.push({
           id: makeItemId(items.length),
           rawName: name,
@@ -245,10 +260,9 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
       }
     }
 
-    // Maxi Palí / Más x Menos / Walmart line WITH barcode + optional price:
-    // e.g. "MARVEL FIGUR 501099624306 2,900 G" or "RAM CARN RES 04178900292" or "PAPA GRANEL 4083K"
+    // Maxi Palí / Más x Menos / Walmart line WITH barcode + optional price
     const csuMatch = line.match(
-      /^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{1,32}?)\s+(\d{8,14}|4\d{3}K)\s*(?:([\d.,]+)\s*[GE6&€X]?)?$/i
+      /^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{1,34}?)\s+(\d{8,14}|4\d{3}K)\s*(?:([\d.,]+)\s*[GE6&€X]?)?$/i
     );
     if (csuMatch) {
       flushPending();
@@ -258,7 +272,7 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
       const parsedPrice = csuMatch[3] ? parseReceiptNumber(csuMatch[3]) : 0;
 
       if (rawName.length >= 2) {
-        const candidate: ReceiptLineItem = {
+        pendingItem = {
           id: makeItemId(items.length),
           rawName,
           name: rawName,
@@ -269,40 +283,33 @@ export function parseReceiptText(rawText: string): ParsedReceiptData {
           lineTotal: parsedPrice,
           matchConfidence: 'receipt_only',
         };
-
-        if (parsedPrice > 0) {
-          // Wait one line in case PROMO follows, or commit immediately if next isn't continuation
-          pendingItem = candidate;
-        } else {
-          // Price is likely on the next line ("2 X ¢400 800 G" or "0.450Kg A 740/Kg 333 G")
-          pendingItem = candidate;
-        }
         continue;
       }
     }
 
-    // General fallback item line: "<QTY?> <NAME> <PRICE> [G|E|6]"
+    // General fallback item line: "<NAME> <PRICE> [G|E|6]"
     const generalMatch = line.match(
-      /^(?:(\d+(?:[.,]\d+)?)\s+)?([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{2,}?)\s+([\d]{1,3}(?:,\d{3})+(?:\.\d{2})?|\d{3,6}(?:\.\d{2})?)\s*[GEMCO6&€]?$/i
+      /^([A-ZÁÉÍÓÚÑ][A-ZÁÉÍÓÚÑ0-9\s./-]{3,}?)\s+([\d]{1,3}(?:[.,]\d{3})+(?:\.\d{2})?|\d{3,6}(?:\.\d{2})?)\s*[GEMCO6&€]?$/i
     );
     if (generalMatch && !/\d{2}\/\d{2}\/\d{2}/.test(line)) {
-      const qty = generalMatch[1] ? parseFloat(generalMatch[1].replace(',', '.')) || 1 : 1;
-      const name = cleanProductName(generalMatch[2]);
-      const lineTotal = parseReceiptNumber(generalMatch[3]);
+      const name = cleanProductName(generalMatch[1]);
+      const lineTotal = parseReceiptNumber(generalMatch[2]);
       if (
         name.length >= 3 &&
-        !/^(CED|TDA|IVA|SUBTOTAL|TOTAL|TARJETA|CLAVE|TIQUETE|SERVICIO|CAJA|PRECIO)/i.test(name) &&
+        !/^(CED|TDA|IVA|SUBTOTAL|TOTAL|TARJETA|CLAVE|TIQUETE|SERVICIO|CAJA|PRECIO|REFERENCIA|FECHA|TEL)/i.test(
+          name
+        ) &&
         lineTotal >= 50 &&
-        lineTotal < 1000000
+        lineTotal < 500000
       ) {
         flushPending();
         pendingItem = {
           id: makeItemId(items.length),
           rawName: name,
           name,
-          quantity: qty,
-          unit: qty % 1 !== 0 ? 'kg' : 'u',
-          unitPrice: qty > 0 ? Math.round(lineTotal / qty) : lineTotal,
+          quantity: 1,
+          unit: 'u',
+          unitPrice: lineTotal,
           lineTotal,
           matchConfidence: 'receipt_only',
         };

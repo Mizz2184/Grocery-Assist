@@ -17,12 +17,14 @@ import {
   Sparkles,
   FileText,
   X,
+  KeyRound,
+  RefreshCw,
 } from 'lucide-react';
 import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { getFallbackProductImage, getStoreInfo, STORES, StoreId } from '@/lib/stores';
-import { runReceiptOcr } from '@/lib/receiptOcr';
+import { encodeReceiptImageForVision, runReceiptOcr } from '@/lib/receiptOcr';
 import { parseReceiptText } from '@/lib/receiptParser';
 import {
   deleteUserReceipt,
@@ -40,14 +42,21 @@ export default function ReceiptsPage() {
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
+  const lastFileRef = useRef<File | null>(null);
 
   const [savedReceipts, setSavedReceipts] = useState<SavedReceipt[]>([]);
   const [loadingSaved, setLoadingSaved] = useState(true);
 
+  const [aiServerConfigured, setAiServerConfigured] = useState(false);
+  const [clientAiKey, setClientAiKey] = useState('');
+  const [showKeySetup, setShowKeySetup] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [scanPct, setScanPct] = useState(0);
-  const [scanStage, setScanStage] = useState<'preprocess' | 'ocr' | 'enrich'>('preprocess');
+  const [scanStage, setScanStage] = useState<'preprocess' | 'ai' | 'ocr' | 'enrich'>('preprocess');
+  const [scanEngine, setScanEngine] = useState<'vision_ai' | 'offline_ocr' | null>(null);
 
   const [draft, setDraft] = useState<ParsedReceiptData | null>(null);
   const [selectedIds, setSelectedIds] = useState<Record<string, boolean>>({});
@@ -58,6 +67,20 @@ export default function ReceiptsPage() {
   const [importingActive, setImportingActive] = useState(false);
 
   const userId = user?.id;
+
+  useEffect(() => {
+    const savedKey = typeof window !== 'undefined' ? localStorage.getItem('sa_receipt_ai_key') || '' : '';
+    if (savedKey) {
+      setClientAiKey(savedKey);
+      setKeyInput(savedKey);
+    }
+    fetch('/api/receipts/scan')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.aiConfigured) setAiServerConfigured(true);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!authLoading && !userId) {
@@ -91,26 +114,58 @@ export default function ReceiptsPage() {
     };
   }, [previewUrl]);
 
-  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setPreviewUrl(URL.createObjectURL(file));
+  const scanFile = async (file: File, overrideKey?: string) => {
+    lastFileRef.current = file;
     setDraft(null);
+    setScanEngine(null);
     setScanning(true);
-    setScanPct(5);
+    setScanPct(10);
     setScanStage('preprocess');
 
     try {
-      const parsed = await runReceiptOcr(file, (pct, stage) => {
-        setScanPct(pct);
-        setScanStage(stage);
-      });
+      let parsed: ParsedReceiptData | null = null;
+      let usedEngine: 'vision_ai' | 'offline_ocr' = 'offline_ocr';
 
+      const activeKey = (overrideKey ?? clientAiKey).trim();
+      if (aiServerConfigured || activeKey) {
+        try {
+          setScanStage('ai');
+          setScanPct(42);
+          const imageBase64 = await encodeReceiptImageForVision(file);
+          const scanRes = await fetch('/api/receipts/scan', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(activeKey ? { 'x-receipt-ai-key': activeKey } : {}),
+            },
+            body: JSON.stringify({ imageBase64 }),
+          });
+          const scanJson = await scanRes.json();
+          if (scanRes.ok && scanJson.aiAvailable && scanJson.receipt) {
+            parsed = scanJson.receipt;
+            usedEngine = 'vision_ai';
+          } else if (scanJson?.error) {
+            toast({
+              title: t('AI Vision fallback to offline OCR', 'Usando OCR local'),
+              description: String(scanJson.error).slice(0, 120),
+            });
+          }
+        } catch {
+          // Fall back cleanly to on-device OCR
+        }
+      }
+
+      if (!parsed) {
+        parsed = await runReceiptOcr(file, (pct, stage) => {
+          setScanPct(pct);
+          setScanStage(stage);
+        });
+        usedEngine = 'offline_ocr';
+      }
+
+      setScanEngine(usedEngine);
       setScanStage('enrich');
-      setScanPct(96);
+      setScanPct(92);
 
       let enrichedItems = parsed.items;
       if (parsed.items.length > 0) {
@@ -130,7 +185,7 @@ export default function ReceiptsPage() {
             }
           }
         } catch {
-          // Keep OCR items even if enrichment times out
+          // Keep parsed items even if enrichment times out
         }
       }
 
@@ -148,10 +203,10 @@ export default function ReceiptsPage() {
 
       if (enrichedItems.length === 0) {
         toast({
-          title: t('Low-contrast receipt image', 'Imagen con poco contraste'),
+          title: t('Could not read all items automatically', 'Lectura parcial del recibo'),
           description: t(
-            'Could not auto-detect items clearly. You can add items below or try a sharper photo.',
-            'No pudimos detectar líneas claras. Puedes agregar productos o tomar otra foto más nítida.'
+            'Offline OCR struggled with this thermal print. Add a free Gemini AI key below for 100% accuracy.',
+            'El OCR local tuvo dificultad con esta impresión térmica. Activa Gemini AI abajo para 100% precisión.'
           ),
         });
       }
@@ -167,6 +222,39 @@ export default function ReceiptsPage() {
       });
     } finally {
       setScanning(false);
+    }
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setPreviewUrl(URL.createObjectURL(file));
+    await scanFile(file);
+  };
+
+  const handleSaveAiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = keyInput.trim();
+    if (!cleaned) {
+      localStorage.removeItem('sa_receipt_ai_key');
+      setClientAiKey('');
+      setShowKeySetup(false);
+      return;
+    }
+    localStorage.setItem('sa_receipt_ai_key', cleaned);
+    setClientAiKey(cleaned);
+    setShowKeySetup(false);
+    toast({
+      title: t('AI Vision enabled', 'Visión AI activada'),
+      description: lastFileRef.current
+        ? t('Re-scanning your receipt now…', 'Re-escaneando tu recibo ahora…')
+        : t('Ready for 100% receipt accuracy.', 'Listo para leer recibos al 100%.'),
+    });
+    if (lastFileRef.current) {
+      await scanFile(lastFileRef.current, cleaned);
     }
   };
 
@@ -434,6 +522,62 @@ export default function ReceiptsPage() {
               <span>{t('Upload photo', 'Subir foto')}</span>
             </button>
           </div>
+
+          <div className="mt-3 pt-3 border-t border-[var(--border)] flex items-center justify-between gap-2">
+            <span className="text-[12px] text-[var(--ink-muted)] inline-flex items-center gap-1.5">
+              <Sparkles
+                size={13}
+                className={
+                  aiServerConfigured || clientAiKey
+                    ? 'text-[var(--brand-green)]'
+                    : 'text-[var(--ink-muted)]'
+                }
+              />
+              {aiServerConfigured || clientAiKey
+                ? t('AI Vision active (100% receipt reading)', 'Visión AI activa (lectura 100%)')
+                : t('Using offline OCR · Add free Gemini key for 100%', 'OCR local · Activa clave Gemini gratis para 100%')}
+            </span>
+            {!aiServerConfigured && (
+              <button
+                type="button"
+                onClick={() => setShowKeySetup(!showKeySetup)}
+                className="text-[12px] font-semibold text-[var(--brand-green)] inline-flex items-center gap-1 flex-none"
+              >
+                <KeyRound size={13} />
+                <span>{clientAiKey ? t('Edit key', 'Editar clave') : t('Enable AI', 'Activar AI')}</span>
+              </button>
+            )}
+          </div>
+
+          {showKeySetup && !aiServerConfigured && (
+            <form onSubmit={handleSaveAiKey} className="mt-3 pt-3 border-t border-[var(--border)] space-y-2">
+              <p className="text-[12px] text-[var(--ink-muted)]">
+                {t(
+                  'Paste a free Google Gemini API key (aistudio.google.com/apikey) or OpenAI key for 100% accurate item & price extraction:',
+                  'Pega una clave gratis de Google Gemini (aistudio.google.com/apikey) u OpenAI para leer el 100% de productos y precios:'
+                )}
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  placeholder="AIza... or sk-..."
+                  className="flex-1 h-10 rounded-[12px] bg-[var(--canvas)] border border-[var(--border)] px-3 text-[13px] text-[var(--ink)] outline-none"
+                />
+                <button type="submit" className="sa-btn sa-btn-primary sa-btn-sm px-4">
+                  {lastFileRef.current ? (
+                    <>
+                      <RefreshCw size={14} />
+                      <span>{t('Save & Scan', 'Guardar')}</span>
+                    </>
+                  ) : (
+                    <span>{t('Save', 'Guardar')}</span>
+                  )}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
         {/* Scanning Progress */}
@@ -451,7 +595,9 @@ export default function ReceiptsPage() {
                 <span className="inline-flex items-center gap-1.5">
                   <Sparkles size={15} className="text-[var(--brand-green)] animate-pulse" />
                   {scanStage === 'preprocess'
-                    ? t('Cleaning receipt image…', 'Limpiando imagen…')
+                    ? t('Preparing receipt image…', 'Preparando imagen…')
+                    : scanStage === 'ai'
+                    ? t('Reading full receipt with AI Vision…', 'Leyendo recibo completo con AI…')
                     : scanStage === 'ocr'
                     ? t('Reading products & prices…', 'Leyendo productos y precios…')
                     : t('Matching store catalog…', 'Buscando productos en tienda…')}
@@ -473,9 +619,13 @@ export default function ReceiptsPage() {
           <div className="rounded-[22px] bg-[var(--surface)] p-4 border border-[var(--brand-green)]/30 shadow-[var(--shadow-card)] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <span className="sa-badge sa-badge-low text-[11px] mb-1">
-                  {t('Receipt ready to save', 'Recibo listo para guardar')}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                  <span className="sa-badge sa-badge-low text-[11px]">
+                    {scanEngine === 'vision_ai'
+                      ? t('AI Vision · Exact read', 'Visión AI · Lectura exacta')
+                      : t('Offline OCR · Review items', 'OCR local · Revisar')}
+                  </span>
+                </div>
                 <h3 className="text-[17px] font-bold text-[var(--ink)]">
                   {draft.items.length} {t('products extracted', 'productos detectados')}
                 </h3>

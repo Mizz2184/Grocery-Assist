@@ -4,8 +4,31 @@ import { parseReceiptText } from '@/lib/receiptParser';
 import { ParsedReceiptData } from '@/types/receipt';
 
 /**
+ * Prepares a clean JPEG base64 data URL (capped at 1800px) for fast, sharp Vision AI reading.
+ */
+export async function encodeReceiptImageForVision(file: File | Blob): Promise<string> {
+  const bitmap = await createImageBitmap(file);
+  const maxDim = 1800;
+  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
+  const width = Math.max(1, Math.round(bitmap.width * scale));
+  const height = Math.max(1, Math.round(bitmap.height * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    bitmap.close();
+    throw new Error('Canvas unavailable');
+  }
+  ctx.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
+  return canvas.toDataURL('image/jpeg', 0.9);
+}
+
+/**
  * Isolates receipt paper against wood/table backgrounds, removes uneven lighting/creases,
- * and returns a clean 2x-scaled PNG data URL for Tesseract OCR.
+ * and returns a clean 2x-scaled PNG data URL for Tesseract OCR fallback.
  */
 export async function preprocessReceiptImage(file: File | Blob): Promise<string> {
   const bitmap = await createImageBitmap(file);
@@ -43,9 +66,9 @@ export async function preprocessReceiptImage(file: File | Blob): Promise<string>
       const b = data[i + 2];
       lum[y * width + x] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
 
-      if (b > 85 && r - b < 26) {
+      if (b > 75 && r - b < 28) {
         run++;
-        if (run >= 16 && rowLeft[y] === -1) rowLeft[y] = x - 15;
+        if (run >= 14 && rowLeft[y] === -1) rowLeft[y] = x - 13;
       } else {
         run = 0;
       }
@@ -56,9 +79,9 @@ export async function preprocessReceiptImage(file: File | Blob): Promise<string>
       const i = (y * width + x) * 4;
       const r = data[i];
       const b = data[i + 2];
-      if (b > 85 && r - b < 26) {
+      if (b > 75 && r - b < 28) {
         run++;
-        if (run >= 16 && rowRight[y] === -1) rowRight[y] = x + 15;
+        if (run >= 14 && rowRight[y] === -1) rowRight[y] = x + 13;
       } else {
         run = 0;
       }
@@ -73,11 +96,9 @@ export async function preprocessReceiptImage(file: File | Blob): Promise<string>
     }
   }
 
-  // Fallback if image is already closely cropped or taken under warm incandescent light
   let paperPixels = 0;
   for (let i = 0; i < paperMask.length; i++) paperPixels += paperMask[i];
-  const useMask = paperPixels > width * height * 0.12;
-  if (!useMask) {
+  if (paperPixels <= width * height * 0.12) {
     paperMask.fill(1);
   }
 
@@ -120,9 +141,9 @@ export async function preprocessReceiptImage(file: File | Blob): Promise<string>
         const v = maxH[ky * width + x];
         if (v > m) m = v;
       }
-      if (m < 80) continue;
+      if (m < 75) continue;
       const ratio = lum[idx] / m;
-      const out = Math.round(((ratio - 0.50) / 0.36) * 255);
+      const out = Math.round(((ratio - 0.52) / 0.36) * 255);
       flat[idx] = out < 0 ? 0 : out > 255 ? 255 : out;
     }
   }
