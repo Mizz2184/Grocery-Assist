@@ -239,7 +239,7 @@ export default function BarcodeScannerPage() {
         <>
           <div className="relative z-10 flex justify-center mt-1 px-4">
             <div className="inline-flex items-center gap-1 p-1 rounded-full bg-black/40 backdrop-blur-sm">
-              <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[var(--ink)] text-[12px] font-bold">
+              <span className="inline-flex items-center gap-1.5 h-8 px-3.5 rounded-full bg-white text-[#1a1d1e] text-[12px] font-bold">
                 <ScanBarcode size={14} />
                 {t('Barcode', 'Código')}
               </span>

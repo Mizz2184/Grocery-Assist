@@ -6,6 +6,8 @@
 [data-theme="light"] {
   --brand-green: #165b33;
   --brand-green-600: #1e824c;
+  --brand-primary-bg: #165b33;
+  --on-accent: #ffffff;
   --leaf: #4caf50;
   --action: #ff6b00;
   --action-cta: #cf4a00;
@@ -42,6 +44,34 @@
   --radius-pill: 999px;
 
   --font-sans: var(--font-jakarta), "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+}
+
+[data-theme="dark"] {
+  --brand-green: #4ad086;
+  --brand-green-600: #5ee097;
+  --brand-primary-bg: #1b7844;
+  --on-accent: #ffffff;
+  --leaf: #4caf50;
+  --action: #ff7a1a;
+  --action-cta: #d95204;
+  --action-ink: #ff8a33;
+  --promo: #991b1b;
+  --badge-blue: #3b4ec4;
+  --discount: #f87171;
+  --canvas: #0f1311;
+  --surface: #181e1b;
+  --mint: #163022;
+  --coral: #3b1c20;
+  --ink: #f0f4f2;
+  --ink-muted: #9aa5a0;
+  --border: #2a342f;
+  --camera: #090c0a;
+  --scrim: rgba(0, 0, 0, 0.65);
+  --stage: #141916;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-bar: 0 -6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-device: 0 20px 50px rgba(0, 0, 0, 0.5);
 }
 
 * {
@@ -144,12 +174,12 @@ body {
   cursor: not-allowed;
 }
 .sa-btn-primary {
-  background: var(--brand-green);
-  color: var(--surface);
+  background: var(--brand-primary-bg);
+  color: var(--on-accent);
 }
 .sa-btn-action {
   background: var(--action-cta);
-  color: var(--surface);
+  color: var(--on-accent);
 }
 .sa-btn-ghost {
   background: var(--surface);
@@ -229,8 +259,8 @@ body {
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--brand-green);
-  color: var(--surface);
+  background: var(--brand-primary-bg);
+  color: var(--on-accent);
   font-size: 10px;
   font-weight: 700;
   display: grid;
@@ -242,7 +272,7 @@ body {
   height: 32px;
   border-radius: 50%;
   background: var(--action);
-  color: var(--surface);
+  color: var(--on-accent);
   display: grid;
   place-items: center;
   flex: none;
@@ -254,7 +284,7 @@ body {
   inset: -6px;
 }
 .sa-add-btn.done {
-  background: var(--brand-green);
+  background: var(--brand-primary-bg);
 }
 
 /* Badges & Flags */
@@ -279,11 +309,11 @@ body {
 }
 .sa-badge-best {
   background: var(--badge-blue);
-  color: var(--surface);
+  color: var(--on-accent);
 }
 .sa-badge-low {
-  background: var(--brand-green);
-  color: var(--surface);
+  background: var(--brand-primary-bg);
+  color: var(--on-accent);
 }
 .sa-badge-neutral {
   background: var(--canvas);
@@ -297,7 +327,7 @@ body {
   font-size: 10px;
   font-weight: 700;
   line-height: 1.1;
-  color: var(--surface);
+  color: var(--on-accent);
   text-align: center;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
   width: 38px;
@@ -318,7 +348,7 @@ body {
   border-radius: 50%;
   font-size: 11px;
   font-weight: 800;
-  color: var(--surface);
+  color: var(--on-accent);
   letter-spacing: 0.02em;
   flex: none;
 }
@@ -333,11 +363,12 @@ body {
   font-size: 15px;
   border-radius: var(--radius-sm);
 }
-.mono-mp { background: var(--brand-green); }
+.mono-mp { background: var(--brand-primary-bg); }
 .mono-am { background: var(--promo); }
-.mono-mm { background: var(--action-ink); }
+.mono-mm { background: var(--action-cta); }
 .mono-ps { background: var(--badge-blue); }
-.mono-wm { background: var(--ink); }
+.mono-wm { background: #1a1d1e; }
+[data-theme="dark"] .mono-wm { background: #334155; }
 
 /* Form Inputs & Controls */
 .sa-input-wrap {
@@ -392,8 +423,8 @@ body {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .sa-seg button.on {
-  background: var(--brand-green);
-  color: var(--surface);
+  background: var(--brand-primary-bg);
+  color: var(--on-accent);
 }
 .sa-seg.sm button {
   height: 30px;
@@ -419,12 +450,12 @@ body {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--on-accent);
   box-shadow: var(--shadow-card);
   transition: left 0.15s ease;
 }
 .sa-tgl.on {
-  background: var(--brand-green);
+  background: var(--brand-primary-bg);
 }
 .sa-tgl.on::after {
   left: 21px;

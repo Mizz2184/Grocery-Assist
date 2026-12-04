@@ -16,6 +16,8 @@ import {
   Plus,
   Check,
   Receipt,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { loadUserReceipts } from '@/lib/receiptStorage';
 import { useAppContext } from '@/contexts/AppContext';
@@ -78,6 +80,8 @@ export default function DashboardPage() {
   const router = useRouter();
   const {
     language,
+    theme,
+    toggleTheme,
     formatPrice,
     groceryListCount,
     setGroceryListCount,
@@ -280,6 +284,15 @@ export default function DashboardPage() {
         </button>
 
         <div className="flex items-center gap-2 flex-none">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="sa-icon-btn"
+            aria-label={theme === 'dark' ? t('Switch to light mode', 'Cambiar a modo claro') : t('Switch to dark mode', 'Cambiar a modo oscuro')}
+            title={theme === 'dark' ? t('Light mode', 'Modo claro') : t('Dark mode', 'Modo oscuro')}
+          >
+            {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+          </button>
           <Link
             href="/notifications"
             className="sa-icon-btn"

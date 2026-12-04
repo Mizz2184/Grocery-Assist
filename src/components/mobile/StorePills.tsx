@@ -25,14 +25,14 @@ export default function StorePills({
           onClick={() => onSelect('all')}
           className={`inline-flex items-center gap-2 h-[42px] pl-[5px] pr-3.5 rounded-full text-[13px] whitespace-nowrap flex-none border transition-colors ${
             selectedStore === 'all'
-              ? 'bg-[var(--brand-green)] text-white font-bold border-[var(--brand-green)]'
+              ? 'bg-[var(--brand-primary-bg)] text-white font-bold border-[var(--brand-primary-bg)]'
               : 'bg-[var(--surface)] text-[var(--ink)] font-medium border-[var(--border)]'
           }`}
         >
           <span
             className={`w-8 h-8 rounded-full grid place-items-center ${
               selectedStore === 'all'
-                ? 'bg-white text-[var(--brand-green)]'
+                ? 'bg-white text-[var(--brand-primary-bg)]'
                 : 'bg-[var(--canvas)] text-[var(--ink-muted)]'
             }`}
           >
@@ -51,7 +51,7 @@ export default function StorePills({
             onClick={() => onSelect(store.id)}
             className={`inline-flex items-center gap-2 h-[42px] pl-[5px] pr-3.5 rounded-full text-[13px] whitespace-nowrap flex-none border transition-colors ${
               active
-                ? 'bg-[var(--brand-green)] text-white font-bold border-[var(--brand-green)]'
+                ? 'bg-[var(--brand-primary-bg)] text-white font-bold border-[var(--brand-primary-bg)]'
                 : 'bg-[var(--surface)] text-[var(--ink)] font-medium border-[var(--border)]'
             }`}
           >

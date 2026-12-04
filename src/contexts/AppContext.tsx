@@ -6,11 +6,13 @@ import { StoreId } from '@/lib/stores';
 export type Language = 'en' | 'es';
 export type Currency = 'USD' | 'CRC';
 export type Theme = 'dark' | 'light';
+export type ThemePreference = 'light' | 'dark' | 'system';
 
 interface AppContextType {
   language: Language;
   currency: Currency;
   theme: Theme;
+  themePreference: ThemePreference;
   exchangeRate: number;
   defaultStore: StoreId;
   compareAllStores: boolean;
@@ -19,6 +21,7 @@ interface AppContextType {
   setLanguage: (lang: Language) => void;
   setCurrency: (currency: Currency) => void;
   setTheme: (theme: Theme) => void;
+  setThemePreference: (pref: ThemePreference) => void;
   setDefaultStore: (store: StoreId) => void;
   setCompareAllStores: (val: boolean) => void;
   setPriceDropAlerts: (val: boolean) => void;
@@ -36,6 +39,7 @@ const AppContext = createContext<AppContextType>({
   language: 'en',
   currency: 'CRC',
   theme: 'light',
+  themePreference: 'light',
   exchangeRate: 515,
   defaultStore: 'maxipali',
   compareAllStores: true,
@@ -44,6 +48,7 @@ const AppContext = createContext<AppContextType>({
   setLanguage: () => {},
   setCurrency: () => {},
   setTheme: () => {},
+  setThemePreference: () => {},
   setDefaultStore: () => {},
   setCompareAllStores: () => {},
   setPriceDropAlerts: () => {},
@@ -63,9 +68,21 @@ interface AppProviderProps {
   children: ReactNode;
 }
 
+function applyResolvedTheme(resolved: Theme) {
+  if (typeof document === 'undefined') return;
+  const el = document.documentElement;
+  el.setAttribute('data-theme', resolved);
+  el.classList.toggle('dark', resolved === 'dark');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', resolved === 'dark' ? '#0f1311' : '#f6f7f9');
+  }
+}
+
 export const AppProvider = ({ children }: AppProviderProps) => {
   const [language, setLanguageState] = useState<Language>('en');
   const [currency, setCurrencyState] = useState<Currency>('CRC');
+  const [themePreference, setThemePreferenceState] = useState<ThemePreference>('light');
   const [theme, setThemeState] = useState<Theme>('light');
   const [exchangeRate, setExchangeRate] = useState(515);
   const [groceryListCount, setGroceryListCount] = useState(0);
@@ -77,6 +94,9 @@ export const AppProvider = ({ children }: AppProviderProps) => {
   useEffect(() => {
     const savedLanguage = localStorage.getItem('language') as Language | null;
     const savedCurrency = localStorage.getItem('currency') as Currency | null;
+    const savedPref =
+      (localStorage.getItem('themePreference') as ThemePreference | null) ||
+      (localStorage.getItem('theme') as ThemePreference | null);
     const savedStore = localStorage.getItem('defaultStore') as StoreId | null;
     const savedCompareAll = localStorage.getItem('compareAllStores');
     const savedPriceAlerts = localStorage.getItem('priceDropAlerts');
@@ -89,8 +109,30 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     if (savedPriceAlerts !== null) setPriceDropAlertsState(savedPriceAlerts === 'true');
     if (savedLocation) setLocationNameState(savedLocation);
 
-    document.documentElement.classList.remove('dark');
-    document.documentElement.setAttribute('data-theme', 'light');
+    const pref: ThemePreference =
+      savedPref === 'dark' || savedPref === 'light' || savedPref === 'system'
+        ? savedPref
+        : 'light';
+    setThemePreferenceState(pref);
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const resolveAndApply = (activePref: ThemePreference) => {
+      const resolved: Theme =
+        activePref === 'system' ? (mediaQuery.matches ? 'dark' : 'light') : activePref;
+      setThemeState(resolved);
+      applyResolvedTheme(resolved);
+    };
+
+    resolveAndApply(pref);
+
+    const handleMediaChange = () => {
+      const currentPref =
+        (localStorage.getItem('themePreference') as ThemePreference | null) || pref;
+      if (currentPref === 'system') {
+        resolveAndApply('system');
+      }
+    };
+    mediaQuery.addEventListener?.('change', handleMediaChange);
 
     const fetchExchangeRate = async () => {
       try {
@@ -106,7 +148,10 @@ export const AppProvider = ({ children }: AppProviderProps) => {
 
     fetchExchangeRate();
     const interval = setInterval(fetchExchangeRate, 3600000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      mediaQuery.removeEventListener?.('change', handleMediaChange);
+    };
   }, []);
 
   const setLanguage = useCallback((lang: Language) => {
@@ -119,15 +164,29 @@ export const AppProvider = ({ children }: AppProviderProps) => {
     localStorage.setItem('currency', curr);
   }, []);
 
-  const setTheme = useCallback((nextTheme: Theme) => {
-    setThemeState(nextTheme);
-    localStorage.setItem('theme', nextTheme);
-    document.documentElement.setAttribute('data-theme', nextTheme);
+  const setThemePreference = useCallback((pref: ThemePreference) => {
+    setThemePreferenceState(pref);
+    localStorage.setItem('themePreference', pref);
+    const prefersDark =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const resolved: Theme =
+      pref === 'system' ? (prefersDark ? 'dark' : 'light') : pref;
+    setThemeState(resolved);
+    localStorage.setItem('theme', resolved);
+    applyResolvedTheme(resolved);
   }, []);
 
+  const setTheme = useCallback(
+    (nextTheme: Theme) => {
+      setThemePreference(nextTheme);
+    },
+    [setThemePreference]
+  );
+
   const toggleTheme = useCallback(() => {
-    setTheme(theme === 'dark' ? 'light' : 'dark');
-  }, [theme, setTheme]);
+    setThemePreference(theme === 'dark' ? 'light' : 'dark');
+  }, [theme, setThemePreference]);
 
   const setDefaultStore = useCallback((store: StoreId) => {
     setDefaultStoreState(store);
@@ -207,6 +266,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         language,
         currency,
         theme,
+        themePreference,
         exchangeRate,
         defaultStore,
         compareAllStores,
@@ -215,6 +275,7 @@ export const AppProvider = ({ children }: AppProviderProps) => {
         setLanguage,
         setCurrency,
         setTheme,
+        setThemePreference,
         setDefaultStore,
         setCompareAllStores,
         setPriceDropAlerts,

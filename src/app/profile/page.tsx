@@ -16,6 +16,8 @@ import {
   Trash2,
   ChevronRight,
   Check,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
@@ -33,6 +35,9 @@ export default function ProfilePage() {
     setLanguage,
     currency,
     setCurrency,
+    theme,
+    themePreference,
+    setThemePreference,
     defaultStore,
     setDefaultStore,
     priceDropAlerts,
@@ -245,6 +250,36 @@ export default function ProfilePage() {
                 className={currency === 'USD' ? 'on' : ''}
               >
                 $ USD
+              </button>
+            </div>
+          </div>
+
+          <div className="sa-srow">
+            <span className="lead">
+              {theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
+            </span>
+            <span className="flex-1 text-[var(--ink)]">{t('Appearance', 'Apariencia')}</span>
+            <div className="sa-seg sm">
+              <button
+                type="button"
+                onClick={() => setThemePreference('light')}
+                className={themePreference === 'light' ? 'on' : ''}
+              >
+                {t('Light', 'Claro')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setThemePreference('dark')}
+                className={themePreference === 'dark' ? 'on' : ''}
+              >
+                {t('Dark', 'Oscuro')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setThemePreference('system')}
+                className={themePreference === 'system' ? 'on' : ''}
+              >
+                {t('Auto', 'Auto')}
               </button>
             </div>
           </div>

@@ -24,8 +24,13 @@ export const viewport: Viewport = {
   maximumScale: 5,
   userScalable: true,
   viewportFit: 'cover',
-  themeColor: '#f6f7f9',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#f6f7f9' },
+    { media: '(prefers-color-scheme: dark)', color: '#0f1311' },
+  ],
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('themePreference')||localStorage.getItem('theme')||'light';var r=p==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):(p==='dark'?'dark':'light');var el=document.documentElement;el.setAttribute('data-theme',r);if(r==='dark'){el.classList.add('dark');}else{el.classList.remove('dark');}}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -33,7 +38,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-theme="light" className={jakarta.variable}>
+    <html lang="en" data-theme="light" className={jakarta.variable} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className={`${jakarta.className} bg-[var(--canvas)] text-[var(--ink)]`}>
         <Providers>
           {children}
