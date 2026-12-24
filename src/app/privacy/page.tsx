@@ -40,7 +40,7 @@ export default function PrivacyPolicyPage() {
           <div>
             <b className="text-[14px] block text-[var(--ink)]">Shop Assist</b>
             <span className="text-[12px] text-[var(--ink-muted)]">
-              {t('Last updated: November 2026', 'Última actualización: Noviembre 2026')}
+              {t('Last updated: December 2026', 'Última actualización: Diciembre 2026')}
             </span>
           </div>
         </div>
@@ -52,20 +52,20 @@ export default function PrivacyPolicyPage() {
             </h2>
             <p>
               {t(
-                'When you create a Shop Assist account, we collect your email address and optional display name so you can sign in, save personal grocery lists, and share lists with family members.',
-                'Cuando creas una cuenta en Shop Assist, recopilamos tu correo electrónico y nombre opcional para iniciar sesión, guardar tus listas de compras y compartirlas con tu familia.'
+                'When you create a Shop Assist account, we collect your email address and optional display name so you can sign in, save personal grocery lists, store scanned receipt summaries, and share lists with family members.',
+                'Cuando creas una cuenta en Shop Assist, recopilamos tu correo electrónico y nombre opcional para iniciar sesión, guardar tus listas de compras, almacenar resúmenes de recibos escaneados y compartirlas con tu familia.'
               )}
             </p>
           </section>
 
           <section>
             <h2 className="text-[16px] font-bold text-[var(--ink)] mb-1.5">
-              {t('2. Camera & Barcode Scanning', '2. Cámara y escáner de códigos')}
+              {t('2. Camera, Barcodes & Receipt Photos', '2. Cámara, códigos de barras y recibos')}
             </h2>
             <p>
               {t(
-                'Shop Assist requests camera permission solely to scan product barcodes on your device. Camera frames are processed locally to read the barcode number and are never recorded, stored, or uploaded to our servers.',
-                'Shop Assist solicita permiso de cámara únicamente para leer códigos de barras en tu dispositivo. Las imágenes de la cámara se procesan localmente y nunca se graban, almacenan ni suben a nuestros servidores.'
+                'Shop Assist requests camera and photo access only when you use the Barcode Scanner or Receipt Scanner. Barcode frames are decoded locally on your device. When you scan a store receipt, the resized receipt image is processed over HTTPS solely to extract the store name, products, quantities, and prices; raw receipt photos are not permanently stored on our servers.',
+                'Shop Assist solicita acceso a la cámara o fotos únicamente cuando usas el escáner de códigos o recibos. Los códigos de barras se decodifican localmente en tu dispositivo. Al escanear un tiquete, la imagen se procesa por HTTPS solo para extraer tienda, productos y precios; no almacenamos permanentemente las fotos de tus recibos.'
               )}
             </p>
           </section>
@@ -76,8 +76,8 @@ export default function PrivacyPolicyPage() {
             </h2>
             <p>
               {t(
-                'Your account, grocery lists, family groups, and notifications are stored securely using Supabase. We do not sell your personal information or display third-party advertising.',
-                'Tu cuenta, listas de compras, grupos familiares y notificaciones se almacenan de forma segura en Supabase. No vendemos tus datos personales ni mostramos publicidad de terceros.'
+                'Your account, grocery lists, saved receipt item records, and family groups are stored securely using Supabase and local app preferences (such as Light/Dark theme and currency). We do not sell your personal information or display third-party advertising.',
+                'Tu cuenta, listas de compras, registros de recibos guardados y grupos familiares se almacenan de forma segura en Supabase y en tus preferencias locales (como tema claro/oscuro y moneda). No vendemos tu información ni mostramos publicidad de terceros.'
               )}
             </p>
           </section>
@@ -88,8 +88,8 @@ export default function PrivacyPolicyPage() {
             </h2>
             <p>
               {t(
-                'You can permanently delete your account and associated grocery lists at any time from Profile → Delete my account inside the app, or from our web deletion page:',
-                'Puedes eliminar permanentemente tu cuenta y listas asociadas en cualquier momento desde Perfil → Eliminar mi cuenta dentro de la app, o en nuestra página web:'
+                'You can permanently delete your account, grocery lists, saved receipts, and family memberships at any time from Profile → Delete my account inside the app, or from our web deletion page:',
+                'Puedes eliminar permanentemente tu cuenta, listas de compras, recibos guardados y membresías familiares en cualquier momento desde Perfil → Eliminar mi cuenta dentro de la app, o en nuestra página web:'
               )}{' '}
               <Link href="/delete-account" className="font-semibold text-[var(--brand-green)] underline">
                 /delete-account

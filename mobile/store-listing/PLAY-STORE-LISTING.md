@@ -22,25 +22,27 @@ Find the best grocery prices across Costa Rica’s top supermarkets in one place
 Shop Assist helps you search products, scan barcodes in-store, compare prices across Maxi Palí, Auto Mercado, Más x Menos, PriceSmart, and Walmart, and organize one shopping list your whole family can share.
 
 **Key features**
-- **Multi-store price comparison:** Search once to compare everyday grocery prices and find the lowest option.
-- **In-store barcode scanner:** Point your phone camera at any EAN/UPC barcode to check prices instantly or enter the code manually.
+- **Multi-store price comparison:** Search once to compare everyday grocery prices across Maxi Palí, Auto Mercado, Más x Menos, and Walmart and find the lowest option.
+- **In-store barcode scanner:** Point your phone camera at any EAN/UPC barcode to view product details, description, and which store has it cheapest.
+- **Receipt photo scanner:** Snap a photo of your supermarket receipt to automatically extract items, quantities, discounts, and prices and store your purchase history.
 - **Smart shopping list:** Track quantities, check off items as you shop, estimate your total in Colones (₡) or USD ($), and see estimated savings.
 - **Family sharing:** Create a family group, invite household members with Editor or Viewer permissions, and share grocery lists together.
-- **Bilingual experience:** Switch seamlessly between English and Español at any time.
+- **Light & Dark mode, bilingual:** Switch between Light, Dark, or Auto theme and English or Español at any time.
 
 *Note: Product prices are gathered from supermarket websites and may vary in-store.*
 
 ### Full description (ES)
 Encuentra los mejores precios en los principales supermercados de Costa Rica en un solo lugar.
 
-Shop Assist te ayuda a buscar productos, escanear códigos de barras en tienda, comparar precios entre Maxi Palí, Auto Mercado, Más x Menos, PriceSmart y Walmart, y armar una lista de compras compartida con tu familia.
+Shop Assist te ayuda a buscar productos, escanear códigos de barras en tienda, escanear fotos de recibos para guardar compras, comparar precios entre Maxi Palí, Auto Mercado, Más x Menos, PriceSmart y Walmart, y armar una lista de compras compartida con tu familia.
 
 **Funciones principales**
 - **Comparación de precios:** Busca una vez para comparar precios y encontrar la opción más barata.
-- **Escáner de códigos de barras:** Apunta la cámara a cualquier código EAN/UPC para ver el precio al instante o ingrésalo manualmente.
+- **Escáner de códigos de barras:** Apunta la cámara a cualquier código EAN/UPC para ver detalles, descripción y qué tienda lo tiene más barato.
+- **Escáner de recibos:** Toma una foto de tu tiquete de compra para extraer productos, descuentos y precios y guardar tu historial.
 - **Lista de compras inteligente:** Ajusta cantidades, marca artículos mientras compras, estima tu total en colones (₡) o dólares ($) y visualiza tu ahorro.
 - **Listas familiares:** Crea un grupo familiar, invita miembros como Editor o Lector y mantén la lista sincronizada.
-- **Bilingüe:** Cambia entre Español e Inglés cuando quieras.
+- **Modo Claro y Oscuro, bilingüe:** Cambia entre Modo Claro, Oscuro o Automático y Español o Inglés cuando quieras.
 
 *Nota: Los precios provienen de los sitios web de cada supermercado y pueden variar en sucursal.*
 
@@ -63,8 +65,8 @@ Shop Assist te ayuda a buscar productos, escanear códigos de barras en tienda, 
 ### Data Safety Answers
 - **Does your app collect or share any of the required user data types?** `Yes`
   - **Personal info → Name & Email address:** Collected for Account management & App functionality (encrypted in transit via HTTPS; not sold or shared for ads).
-  - **App activity / User-generated content:** Grocery lists & family group memberships stored in Supabase for app functionality.
-  - **Camera permission:** Used locally on-device for barcode scanning only; images/video are not collected or uploaded.
+  - **App activity / User-generated content:** Grocery lists, saved receipt item summaries, & family group memberships stored for app functionality.
+  - **Photos / Camera:** Barcode frames are decoded locally on-device. When you explicitly use Receipt Scanner, the resized receipt photo is transmitted ephemerally over HTTPS solely to extract product names and prices (not permanently retained).
 - **Is all user data encrypted in transit?** `Yes` (HTTPS / TLS)
 - **Do you provide a way for users to request that their data is deleted?** `Yes` (`https://shop-assist.vercel.app/delete-account`)
 

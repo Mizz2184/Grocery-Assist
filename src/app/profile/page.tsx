@@ -26,6 +26,7 @@ import { getStoreInfo, STORES } from '@/lib/stores';
 import TopBar from '@/components/mobile/TopBar';
 import LoadingAnimation from '@/components/LoadingAnimation';
 import { useToast } from '@/hooks/use-toast';
+import { useAndroidBackHandler } from '@/components/mobile/CapacitorBridge';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -54,6 +55,9 @@ export default function ProfilePage() {
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  useAndroidBackHandler(showStorePicker, () => setShowStorePicker(false));
+  useAndroidBackHandler(showDeleteSheet, () => setShowDeleteSheet(false));
 
   const userId = user?.id;
 
@@ -312,6 +316,7 @@ export default function ProfilePage() {
               type="button"
               role="switch"
               aria-checked={priceDropAlerts}
+              aria-label={t('Price-drop alerts', 'Alertas de precio')}
               onClick={() => setPriceDropAlerts(!priceDropAlerts)}
               className={`sa-tgl ${priceDropAlerts ? 'on' : ''}`}
             />

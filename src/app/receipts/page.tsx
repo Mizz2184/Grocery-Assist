@@ -33,6 +33,7 @@ import {
 } from '@/lib/receiptStorage';
 import { ParsedReceiptData, ReceiptLineItem, SavedReceipt } from '@/types/receipt';
 import TopBar from '@/components/mobile/TopBar';
+import { useAndroidBackHandler } from '@/components/mobile/CapacitorBridge';
 
 export default function ReceiptsPage() {
   const router = useRouter();
@@ -65,6 +66,8 @@ export default function ReceiptsPage() {
 
   const [activeReceipt, setActiveReceipt] = useState<SavedReceipt | null>(null);
   const [importingActive, setImportingActive] = useState(false);
+
+  useAndroidBackHandler(!!activeReceipt, () => setActiveReceipt(null));
 
   const userId = user?.id;
 
@@ -650,6 +653,7 @@ export default function ReceiptsPage() {
                   {t('Store', 'Tienda')}
                 </label>
                 <select
+                  aria-label={t('Store', 'Tienda')}
                   value={draft.storeId}
                   onChange={(e) => {
                     const info = getStoreInfo(e.target.value as StoreId);

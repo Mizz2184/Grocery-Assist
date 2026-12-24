@@ -49,6 +49,11 @@ export async function POST(request: NextRequest) {
     await adminClient.from('grocery_list').delete().eq('user_id', user.id);
     await adminClient.from('notifications').delete().eq('user_id', user.id);
     await adminClient.from('family_members').delete().eq('user_id', user.id);
+    try {
+      await adminClient.from('receipts').delete().eq('user_id', user.id);
+    } catch {
+      // Ignore if receipts table has not been provisioned yet
+    }
 
     const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(user.id);
     if (deleteUserError) {

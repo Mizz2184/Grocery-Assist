@@ -24,6 +24,7 @@ import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { getFallbackProductImage, getStoreInfo } from '@/lib/stores';
+import { useAndroidBackHandler } from '@/components/mobile/CapacitorBridge';
 
 export default function BarcodeScannerPage() {
   const router = useRouter();
@@ -79,6 +80,16 @@ export default function BarcodeScannerPage() {
     return () => setIsScanning(false);
   }, []);
 
+  const resetScanner = () => {
+    setResult(null);
+    setDetectedCode(null);
+    setError(null);
+    setIsScanning(true);
+  };
+
+  useAndroidBackHandler(showManualModal, () => setShowManualModal(false));
+  useAndroidBackHandler(!!result && !showManualModal, resetScanner);
+
   const toggleTorch = async () => {
     try {
       if (torchOn) {
@@ -91,13 +102,6 @@ export default function BarcodeScannerPage() {
     } catch {
       // Device may not support torch in WebView
     }
-  };
-
-  const resetScanner = () => {
-    setResult(null);
-    setDetectedCode(null);
-    setError(null);
-    setIsScanning(true);
   };
 
   async function handleLookup(ean: string) {
@@ -199,7 +203,7 @@ export default function BarcodeScannerPage() {
   const savings = result?.savings || 0;
 
   return (
-    <div className="min-h-dvh flex flex-col bg-[var(--camera)] text-white relative overflow-hidden">
+    <div className="min-h-dvh flex flex-col bg-[var(--camera)] text-white relative overflow-x-hidden overflow-y-auto">
       {/* Live Camera Feed Background */}
       {!cameraPermissionDenied && (
         <video
@@ -261,10 +265,9 @@ export default function BarcodeScannerPage() {
           </p>
 
           {/* Viewfinder */}
-          <div className="relative z-10 w-[270px] h-[200px] mx-auto mt-8">
+          <div className="relative z-10 w-[260px] h-[155px] sm:w-[270px] sm:h-[200px] mx-auto mt-4 sm:mt-8 flex-none">
             <svg
-              width="270"
-              height="200"
+              className="w-full h-full"
               viewBox="0 0 270 200"
               fill="none"
               stroke="var(--leaf)"

@@ -24,6 +24,23 @@ declare global {
 
 const ROOT_ROUTES = new Set(['/', '/welcome', '/login', '/dashboard']);
 
+/**
+ * Allows overlays, bottom sheets, and modals to intercept the Android Back button
+ * before page navigation occurs.
+ */
+export function useAndroidBackHandler(active: boolean, onBack: () => void) {
+  useEffect(() => {
+    if (!active) return;
+    const handler = (event: Event) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      onBack();
+    };
+    window.addEventListener('sa-android-back', handler);
+    return () => window.removeEventListener('sa-android-back', handler);
+  }, [active, onBack]);
+}
+
 export default function CapacitorBridge() {
   const pathname = usePathname();
   const router = useRouter();
@@ -68,6 +85,11 @@ export default function CapacitorBridge() {
     let handle: { remove: () => void } | null = null;
     appPlugin
       .addListener('backButton', ({ canGoBack }) => {
+        const backEvent = new CustomEvent('sa-android-back', { cancelable: true });
+        window.dispatchEvent(backEvent);
+        if (backEvent.defaultPrevented) {
+          return;
+        }
         if (!ROOT_ROUTES.has(pathname || '/')) {
           if (canGoBack || window.history.length > 1) {
             router.back();

@@ -20,6 +20,7 @@ import { useAppContext } from '@/contexts/AppContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { getFallbackProductImage, getStoreInfo, STORES } from '@/lib/stores';
 import { useToast } from '@/hooks/use-toast';
+import { useAndroidBackHandler } from '@/components/mobile/CapacitorBridge';
 
 export interface ProductDetailItem extends Product {
   oldPrice?: number;
@@ -45,6 +46,8 @@ export default function ProductDetailsSheet({
   const [liked, setLiked] = useState(false);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+
+  useAndroidBackHandler(!!product, onClose);
 
   if (!product) return null;
 

@@ -34,6 +34,7 @@ import StorePills from '@/components/mobile/StorePills';
 import ProductDetailsSheet, { ProductDetailItem } from '@/components/mobile/ProductDetailsSheet';
 import LoadingAnimation from '@/components/LoadingAnimation';
 import { useToast } from '@/hooks/use-toast';
+import { useAndroidBackHandler } from '@/components/mobile/CapacitorBridge';
 
 const PROMO_SLIDES = [
   {
@@ -101,6 +102,8 @@ export default function DashboardPage() {
   const [addedIds, setAddedIds] = useState<Record<string, boolean>>({});
   const [activeProduct, setActiveProduct] = useState<ProductDetailItem | null>(null);
   const [showLocationPicker, setShowLocationPicker] = useState(false);
+
+  useAndroidBackHandler(showLocationPicker, () => setShowLocationPicker(false));
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.read).length,

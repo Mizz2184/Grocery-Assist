@@ -5,29 +5,45 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Shop Assist – Offline</title>
   <style>
-    :root { color-scheme: light; }
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --ink: #1a1d1e;
+      --muted: #6c757d;
+      --btn: #165b33;
+      --btn-active: #1e824c;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1311;
+        --ink: #f0f4f2;
+        --muted: #9aa5a0;
+        --btn: #1b7844;
+        --btn-active: #259457;
+      }
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
-      background: #f6f7f9; color: #1a1d1e; padding: 32px 24px; text-align: center;
+      background: var(--bg); color: var(--ink); padding: 32px 24px; text-align: center;
       font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
     .wrap { max-width: 340px; }
     .logo {
       width: 88px; height: 88px; margin: 0 auto 24px; border-radius: 24px;
-      background: #165b33;
+      background: var(--btn);
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 12px 28px rgba(22, 91, 51, 0.22);
     }
-    h1 { font-size: 22px; font-weight: 700; margin: 0 0 10px; color: #1a1d1e; }
-    p { color: #6c757d; line-height: 1.5; margin: 0 0 6px; font-size: 15px; }
-    p.es { font-size: 14px; color: #6c757d; }
+    h1 { font-size: 22px; font-weight: 700; margin: 0 0 10px; color: var(--ink); }
+    p { color: var(--muted); line-height: 1.5; margin: 0 0 6px; font-size: 15px; }
+    p.es { font-size: 14px; color: var(--muted); }
     button {
       margin-top: 28px; width: 100%; height: 56px; border: 0; border-radius: 999px;
-      background: #165b33; color: #ffffff; font-size: 16px; font-weight: 600;
+      background: var(--btn); color: #ffffff; font-size: 16px; font-weight: 600;
       cursor: pointer;
     }
-    button:active { background: #1e824c; }
+    button:active { background: var(--btn-active); }
   </style>
 </head>
 <body>
