@@ -5,7 +5,8 @@
       "namespace": "android_app",
       "package_name": "com.paynecomputervision.shopassist",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT"
+        "56:C6:0E:7D:2E:E5:DC:9A:18:4C:83:29:D7:FF:61:0A:2C:8A:77:0D:88:9A:BC:39:E3:99:CF:BF:4D:76:22:06",
+        "77:A6:70:A5:74:0C:16:BC:AC:48:1F:83:CC:CD:EA:61:A9:EE:D9:9E:41:C7:36:97:25:AB:3B:AE:FF:3D:1B:20"
       ]
     }
   }
