@@ -313,10 +313,10 @@ export default function PrivacyPolicyPage() {
               <b className="text-[var(--ink)] block">Payne Computer Vision</b>
               <span className="block">{t('Application: Shop Assist', 'Aplicación: Shop Assist')}</span>
               <a
-                href="mailto:support@paynecomputervision.com"
+                href="mailto:work@paynecomputervision.com"
                 className="font-semibold text-[var(--brand-green)] underline"
               >
-                support@paynecomputervision.com
+                work@paynecomputervision.com
               </a>
             </div>
           </section>
