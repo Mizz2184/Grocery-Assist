@@ -103,6 +103,16 @@ export default function WelcomeView() {
             {t('Log in', 'Iniciar sesión')}
           </Link>
         </p>
+
+        <p className="text-center mt-2.5 text-[12px] text-[var(--ink-muted)]">
+          <Link href="/privacy" className="underline">
+            {t('Privacy Policy', 'Política de Privacidad')}
+          </Link>
+          {' · '}
+          <Link href="/terms" className="underline">
+            {t('Terms of Service', 'Términos de Servicio')}
+          </Link>
+        </p>
       </div>
     </div>
   );

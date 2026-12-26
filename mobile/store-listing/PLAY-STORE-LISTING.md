@@ -64,11 +64,11 @@ Shop Assist te ayuda a buscar productos, escanear códigos de barras en tienda, 
 
 ### Data Safety Answers
 - **Does your app collect or share any of the required user data types?** `Yes`
-  - **Personal info → Name & Email address:** Collected for Account management & App functionality (encrypted in transit via HTTPS; not sold or shared for ads).
-  - **App activity / User-generated content:** Grocery lists, saved receipt item summaries, & family group memberships stored for app functionality.
-  - **Photos / Camera:** Barcode frames are decoded locally on-device. When you explicitly use Receipt Scanner, the resized receipt photo is transmitted ephemerally over HTTPS solely to extract product names and prices (not permanently retained).
+  - **Personal info → Name, Email address & User IDs:** Collected for Account management & App functionality via Supabase / optional Google Sign-In (encrypted in transit via HTTPS; not sold or shared for ads).
+  - **App activity / User-generated content:** Grocery lists, saved receipt item summaries, & family group memberships stored for app functionality (plus transactional family invite emails via Loops).
+  - **Photos / Videos → Photos (Optional, Ephemeral):** Barcode frames are decoded locally on-device. When a user explicitly scans a store receipt, the resized photo is processed ephemerally over HTTPS via Google Gemini API solely to extract product names and prices and is not permanently retained.
 - **Is all user data encrypted in transit?** `Yes` (HTTPS / TLS)
-- **Do you provide a way for users to request that their data is deleted?** `Yes` (`https://shop-assist.vercel.app/delete-account`)
+- **Do you provide a way for users to request that their data is deleted?** `Yes` (`https://shop-assist.vercel.app/delete-account` and in-app `Profile → Delete my account`)
 
 ### Ads & Target Audience
 - **Ads:** `No, my app does not contain ads`
