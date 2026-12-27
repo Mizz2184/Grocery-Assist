@@ -5,17 +5,19 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
 
+type PluginListenerHandle = { remove: () => void | Promise<void> };
+
 declare global {
   interface Window {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       Plugins?: {
         App?: {
-          addListener: (
+          addListener?: (
             eventName: string,
-            listenerFunc: (data: { canGoBack?: boolean }) => void
-          ) => Promise<{ remove: () => void }>;
-          exitApp: () => Promise<void>;
+            listenerFunc: (data?: { canGoBack?: boolean }) => void
+          ) => PluginListenerHandle | Promise<PluginListenerHandle>;
+          exitApp?: () => void | Promise<void>;
         };
       };
     };
@@ -80,11 +82,23 @@ export default function CapacitorBridge() {
   // Handle Android hardware back button when running inside Capacitor
   useEffect(() => {
     const appPlugin = window.Capacitor?.Plugins?.App;
-    if (!appPlugin) return;
+    if (!appPlugin || typeof appPlugin.addListener !== 'function') return;
 
-    let handle: { remove: () => void } | null = null;
-    appPlugin
-      .addListener('backButton', ({ canGoBack }) => {
+    let cancelled = false;
+    let handle: PluginListenerHandle | null = null;
+
+    const removeHandle = (h: PluginListenerHandle | null) => {
+      if (!h || typeof h.remove !== 'function') return;
+      try {
+        Promise.resolve(h.remove()).catch(() => {});
+      } catch {
+        // Ignore cleanup errors
+      }
+    };
+
+    try {
+      const maybePromise = appPlugin.addListener('backButton', (data) => {
+        const canGoBack = Boolean(data?.canGoBack);
         const backEvent = new CustomEvent('sa-android-back', { cancelable: true });
         window.dispatchEvent(backEvent);
         if (backEvent.defaultPrevented) {
@@ -97,16 +111,30 @@ export default function CapacitorBridge() {
             router.push('/dashboard');
           }
         } else {
-          appPlugin.exitApp();
+          try {
+            Promise.resolve(appPlugin.exitApp?.()).catch(() => {});
+          } catch {
+            // Ignore exit errors
+          }
         }
-      })
-      .then((listener) => {
-        handle = listener;
-      })
-      .catch(() => {});
+      });
+
+      Promise.resolve(maybePromise)
+        .then((listener) => {
+          if (cancelled) {
+            removeHandle(listener);
+          } else {
+            handle = listener;
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore native bridge errors
+    }
 
     return () => {
-      handle?.remove();
+      cancelled = true;
+      removeHandle(handle);
     };
   }, [pathname, router]);
 
