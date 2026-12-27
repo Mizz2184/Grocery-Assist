@@ -75,18 +75,30 @@ export default function RegisterPage() {
         email: email.trim(),
         password,
         options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback`,
           data: { name: fullName.trim(), preferred_language: language },
         },
       });
       if (signUpError) throw signUpError;
+
+      // Supabase returns empty identities when an account already exists for that email
+      if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        setError(
+          t(
+            'An account with this email already exists. Please log in instead.',
+            'Ya existe una cuenta con este correo. Por favor inicia sesión.'
+          )
+        );
+        return;
+      }
 
       if (data.session) {
         router.replace('/dashboard');
       } else {
         setSuccessMsg(
           t(
-            'Account created! Check your email to confirm your address, then log in.',
-            '¡Cuenta creada! Revisa tu correo para confirmar y luego inicia sesión.'
+            'Account created! Check your email (including Spam) to confirm your address, then log in.',
+            '¡Cuenta creada! Revisa tu correo (incluido Spam) para confirmar y luego inicia sesión.'
           )
         );
       }
