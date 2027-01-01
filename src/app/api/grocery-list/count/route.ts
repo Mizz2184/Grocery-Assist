@@ -1,17 +1,18 @@
-import { NextResponse } from 'next/server';
-import { supabase } from '@/lib/supabase';
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthenticatedSupabase } from '@/lib/serverSecurity';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    // Fixed user ID for demo purposes
-    const userId = '123e4567-e89b-12d3-a456-426614174000';
-    
-    // Count items in the grocery list for this user
-    const { count, error } = await supabase
+    const auth = await getAuthenticatedSupabase(request);
+    if (!auth) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { count, error } = await auth.supabaseClient
       .from('grocery_list')
       .select('*', { count: 'exact', head: true })
-      .eq('user_id', userId);
-    
+      .eq('user_id', auth.user.id);
+
     if (error) {
       console.error('Error counting grocery list items:', error);
       return NextResponse.json(
@@ -19,7 +20,7 @@ export async function GET() {
         { status: 500 }
       );
     }
-    
+
     return NextResponse.json({ count: count || 0 });
   } catch (error) {
     console.error('Unexpected error counting grocery list items:', error);
@@ -28,4 +29,4 @@ export async function GET() {
       { status: 500 }
     );
   }
-} 
+}

@@ -1,7 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { isProductionAdminAuthorized } from '@/lib/serverSecurity';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  if (!isProductionAdminAuthorized(request)) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
+
   try {
     // Create a Supabase client with service role key for admin operations
     const supabaseAdmin = createClient(

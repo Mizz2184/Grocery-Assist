@@ -32,10 +32,11 @@ export async function POST(request: NextRequest) {
     }
 
     if (!serviceRoleKey) {
+      console.error('Account deletion failed: SUPABASE_SERVICE_ROLE_KEY is not configured.');
       return NextResponse.json(
         {
           error:
-            'Server-side account deletion is not configured yet (missing SUPABASE_SERVICE_ROLE_KEY).',
+            'Account deletion service is temporarily unavailable. Please contact work@paynecomputervision.com.',
         },
         { status: 503 }
       );
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
-    // Clean up user data before deleting auth user
+    // Clean up all user data before deleting auth user (Google Play Data Deletion compliance)
     await adminClient.from('grocery_list').delete().eq('user_id', user.id);
     await adminClient.from('notifications').delete().eq('user_id', user.id);
     await adminClient.from('family_members').delete().eq('user_id', user.id);
@@ -53,6 +54,19 @@ export async function POST(request: NextRequest) {
       await adminClient.from('receipts').delete().eq('user_id', user.id);
     } catch {
       // Ignore if receipts table has not been provisioned yet
+    }
+    try {
+      await adminClient.from('family_invitations').delete().eq('invited_by', user.id);
+      if (user.email) {
+        await adminClient.from('family_invitations').delete().eq('email', user.email.toLowerCase());
+      }
+    } catch {
+      // Ignore if family_invitations table is not present
+    }
+    try {
+      await adminClient.from('profiles').delete().eq('id', user.id);
+    } catch {
+      // Ignore if profiles table is not present
     }
 
     const { error: deleteUserError } = await adminClient.auth.admin.deleteUser(user.id);

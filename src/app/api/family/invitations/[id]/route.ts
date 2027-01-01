@@ -1,181 +1,188 @@
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  createAuthedSupabaseClient,
+  extractBearerToken,
+  isValidUuid,
+} from '@/lib/serverSecurity';
 
-export async function GET(
-  request: NextRequest
-) {
-  // Extract the ID from the URL path
+function getRequestSupabase(request: NextRequest) {
+  const token = extractBearerToken(request);
+  if (token) {
+    return createAuthedSupabaseClient(token);
+  }
+  return createRouteHandlerClient({ cookies });
+}
+
+export async function GET(request: NextRequest) {
   const pathParts = request.nextUrl.pathname.split('/');
   const invitationId = pathParts[pathParts.length - 1];
-  
+
+  if (!isValidUuid(invitationId)) {
+    return NextResponse.json({ error: 'Invalid invitation ID' }, { status: 400 });
+  }
+
   try {
-    // Create a Supabase client
-    const supabase = createRouteHandlerClient({ cookies });
-    
-    // Get the invitation details
+    const supabase = getRequestSupabase(request);
+
+    // Require authentication so invitation details / PII are never exposed anonymously
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
+    if (userError || !user) {
+      return NextResponse.json(
+        { error: 'Please sign in to view this invitation', requiresAuth: true },
+        { status: 401 }
+      );
+    }
+
     const { data: invitation, error: invitationError } = await supabase
       .from('family_invitations')
-      .select('*, family:family_id(name), inviter:inviter_id(profile:profiles(name))')
+      .select('*, family:family_id(name)')
       .eq('id', invitationId)
       .single();
-    
+
     if (invitationError || !invitation) {
+      return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
+    }
+
+    // Verify caller is either the invitee or a member of the family group
+    const isInvitee =
+      Boolean(user.email) &&
+      invitation.email?.toLowerCase() === user.email?.toLowerCase();
+
+    let isFamilyMember = false;
+    if (!isInvitee) {
+      const { data: member } = await supabase
+        .from('family_members')
+        .select('id')
+        .eq('family_id', invitation.family_id)
+        .eq('user_id', user.id)
+        .maybeSingle();
+      isFamilyMember = Boolean(member);
+    }
+
+    if (!isInvitee && !isFamilyMember) {
       return NextResponse.json(
-        { error: 'Invitation not found' },
-        { status: 404 }
+        { error: 'This invitation is not for your account' },
+        { status: 403 }
       );
     }
-    
-    // Check if the invitation has expired
+
     const now = new Date();
     const expiresAt = new Date(invitation.expires_at);
-    
     if (now > expiresAt) {
-      return NextResponse.json(
-        { error: 'Invitation has expired' },
-        { status: 410 }
-      );
+      return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
     }
-    
-    // Return the invitation details
+
     return NextResponse.json({
       id: invitation.id,
       email: invitation.email,
       role: invitation.role,
       status: invitation.status,
       familyId: invitation.family_id,
-      familyName: invitation.family?.name,
-      inviterId: invitation.inviter_id,
-      inviterName: invitation.inviter?.profile?.name,
+      familyName: invitation.family?.name || 'Family Group',
       expiresAt: invitation.expires_at,
-      createdAt: invitation.created_at
+      createdAt: invitation.created_at,
     });
   } catch (error) {
     console.error('Error fetching invitation:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch invitation' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to fetch invitation' }, { status: 500 });
   }
 }
 
-export async function PATCH(
-  request: NextRequest
-) {
-  // Extract the ID from the URL path
+export async function PATCH(request: NextRequest) {
   const pathParts = request.nextUrl.pathname.split('/');
   const invitationId = pathParts[pathParts.length - 1];
-  
+
+  if (!isValidUuid(invitationId)) {
+    return NextResponse.json({ error: 'Invalid invitation ID' }, { status: 400 });
+  }
+
   try {
-    // Parse the request body
     const { action } = await request.json();
-    
     if (action !== 'accept' && action !== 'reject') {
       return NextResponse.json(
         { error: 'Invalid action. Must be "accept" or "reject"' },
         { status: 400 }
       );
     }
-    
-    // Create a Supabase client
-    const supabase = createRouteHandlerClient({ cookies });
-    
-    // Get the current user
-    const { data: { user }, error: userError } = await supabase.auth.getUser();
-    
+
+    const supabase = getRequestSupabase(request);
+    const {
+      data: { user },
+      error: userError,
+    } = await supabase.auth.getUser();
+
     if (userError || !user) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    
-    // Get the invitation details
+
     const { data: invitation, error: invitationError } = await supabase
       .from('family_invitations')
       .select('*')
       .eq('id', invitationId)
       .single();
-    
+
     if (invitationError || !invitation) {
-      return NextResponse.json(
-        { error: 'Invitation not found' },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
-    
-    // Check if the invitation is for the current user
-    if (invitation.email.toLowerCase() !== user.email?.toLowerCase()) {
+
+    if (!user.email || invitation.email?.toLowerCase() !== user.email.toLowerCase()) {
       return NextResponse.json(
         { error: 'This invitation is not for you' },
         { status: 403 }
       );
     }
-    
-    // Check if the invitation has expired
+
     const now = new Date();
     const expiresAt = new Date(invitation.expires_at);
-    
     if (now > expiresAt) {
-      return NextResponse.json(
-        { error: 'Invitation has expired' },
-        { status: 410 }
-      );
+      return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
     }
-    
-    // Check if the invitation is already accepted or rejected
+
     if (invitation.status !== 'pending') {
       return NextResponse.json(
         { error: `Invitation has already been ${invitation.status}` },
         { status: 400 }
       );
     }
-    
-    // Handle the action
+
     if (action === 'accept') {
-      // Start a transaction
       const { error: transactionError } = await supabase.rpc('handle_invitation_acceptance', {
         p_invitation_id: invitationId,
-        p_user_id: user.id
+        p_user_id: user.id,
       });
-      
+
       if (transactionError) {
         console.error('Error accepting invitation:', transactionError);
-        return NextResponse.json(
-          { error: 'Failed to accept invitation' },
-          { status: 500 }
-        );
+        return NextResponse.json({ error: 'Failed to accept invitation' }, { status: 500 });
       }
-      
+
       return NextResponse.json({
         message: 'Invitation accepted successfully',
-        familyId: invitation.family_id
+        familyId: invitation.family_id,
       });
     } else {
-      // Reject the invitation
       const { error: updateError } = await supabase
         .from('family_invitations')
         .update({ status: 'rejected' })
         .eq('id', invitationId);
-      
+
       if (updateError) {
         console.error('Error rejecting invitation:', updateError);
-        return NextResponse.json(
-          { error: 'Failed to reject invitation' },
-          { status: 500 }
-        );
+        return NextResponse.json({ error: 'Failed to reject invitation' }, { status: 500 });
       }
-      
+
       return NextResponse.json({
-        message: 'Invitation rejected successfully'
+        message: 'Invitation rejected successfully',
       });
     }
   } catch (error) {
     console.error('Error processing invitation:', error);
-    return NextResponse.json(
-      { error: 'Failed to process invitation' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Failed to process invitation' }, { status: 500 });
   }
-} 
+}

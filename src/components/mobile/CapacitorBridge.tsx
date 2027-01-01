@@ -148,9 +148,12 @@ export default function CapacitorBridge() {
       if (!href || !href.startsWith('http')) return;
       try {
         const url = new URL(href);
-        if (url.origin !== window.location.origin) {
+        if (
+          (url.protocol === 'https:' || url.protocol === 'http:') &&
+          url.origin !== window.location.origin
+        ) {
           event.preventDefault();
-          window.open(href, '_blank', 'noopener,noreferrer');
+          window.open(url.toString(), '_blank', 'noopener,noreferrer');
         }
       } catch {
         // Ignore malformed URLs

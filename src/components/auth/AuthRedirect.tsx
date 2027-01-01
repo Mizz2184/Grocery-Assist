@@ -29,6 +29,7 @@ export default function AuthRedirect() {
             method: 'PATCH',
             headers: {
               'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
             },
             body: JSON.stringify({ action: pendingAction }),
           });

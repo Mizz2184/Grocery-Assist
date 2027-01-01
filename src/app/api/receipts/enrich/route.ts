@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pLimit from 'p-limit';
-import { StoreId } from '@/lib/stores';
+import { normalizeStoreId, StoreId } from '@/lib/stores';
+import { checkRateLimit, getAuthenticatedSupabase } from '@/lib/serverSecurity';
 import {
   VTEX_STORES,
   searchAutoMercado,
@@ -50,8 +51,21 @@ function buildSearchTermFromPosName(rawName: string): string {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedSupabase(req);
+    if (!auth) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rate = checkRateLimit(`receipt-enrich:${auth.user.id}`, 20, 5 * 60 * 1000);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: 'Too many requests. Please wait a moment.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
-    const storeId: StoreId = body.storeId || 'maxipali';
+    const storeId: StoreId = normalizeStoreId(body.storeId);
     const items: ReceiptLineItem[] = Array.isArray(body.items) ? body.items : [];
 
     if (items.length === 0) {

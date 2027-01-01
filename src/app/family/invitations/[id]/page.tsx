@@ -27,9 +27,19 @@ export default function InvitationPage() {
         
         // Check if user is authenticated
         const { data: { session } } = await supabase.auth.getSession();
+
+        if (!session) {
+          localStorage.setItem('pendingInvitation', invitationId);
+          router.push(`/login?redirect=/family/invitations/${invitationId}`);
+          return;
+        }
         
         // Fetch invitation details from our API
-        const response = await fetch(`/api/family/invitations/${invitationId}`);
+        const response = await fetch(`/api/family/invitations/${invitationId}`, {
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+          },
+        });
         
         if (!response.ok) {
           const errorData = await response.json();
@@ -86,6 +96,7 @@ export default function InvitationPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ action: 'accept' }),
       });
@@ -132,6 +143,7 @@ export default function InvitationPage() {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ action: 'reject' }),
       });

@@ -8,10 +8,10 @@ import axios from 'axios';
  * In a production environment, you would integrate with an actual email service.
  */
 
-// Loops.so API configuration
-const LOOPS_API_KEY = process.env.NEXT_PUBLIC_LOOPS_API_KEY || process.env.LOOPS_API_KEY;
+// Loops.so API configuration (server-side secrets only — never expose via NEXT_PUBLIC_)
+const LOOPS_API_KEY = process.env.LOOPS_API_KEY;
 const LOOPS_API_URL = 'https://app.loops.so/api/v1/transactional';
-const LOOPS_INVITATION_TEMPLATE_ID = process.env.NEXT_PUBLIC_LOOPS_INVITATION_TRANSACTIONAL_ID || process.env.LOOPS_INVITATION_TRANSACTIONAL_ID;
+const LOOPS_INVITATION_TEMPLATE_ID = process.env.LOOPS_INVITATION_TRANSACTIONAL_ID;
 
 /**
  * Send a family invitation email using Loops.so
@@ -21,22 +21,14 @@ export async function sendFamilyInvitationEmail(
   familyName: string,
   inviterName: string
 ): Promise<boolean> {
+  if (!LOOPS_API_KEY || !LOOPS_INVITATION_TEMPLATE_ID) {
+    console.warn('Loops email service is not configured on the server; skipping email send.');
+    return false;
+  }
+
   try {
-    console.log('Starting sendFamilyInvitationEmail with:', {
-      invitationId: invitation.id,
-      email: invitation.email,
-      familyName,
-      inviterName,
-      apiKey: LOOPS_API_KEY ? 'Present' : 'Missing',
-      templateId: LOOPS_INVITATION_TEMPLATE_ID ? 'Present' : 'Missing'
-    });
-    
-    // Generate the invitation link
     const invitationLink = generateInvitationLink(invitation.id);
-    console.log('Generated invitation link:', invitationLink);
-    
-    // Send email using Loops.so
-    console.log('Sending email via Loops.so...');
+
     const response = await axios.post(
       LOOPS_API_URL,
       {
@@ -47,36 +39,29 @@ export async function sendFamilyInvitationEmail(
           familyName: familyName,
           invitationLink: invitationLink,
           role: invitation.role,
-          expiresAt: invitation.expires_at
-        }
+          expiresAt: invitation.expires_at,
+        },
       },
       {
+        timeout: 10000,
         headers: {
-          'Authorization': `Bearer ${LOOPS_API_KEY}`,
-          'Content-Type': 'application/json'
-        }
+          Authorization: `Bearer ${LOOPS_API_KEY}`,
+          'Content-Type': 'application/json',
+        },
       }
     );
 
-    console.log('Received response from Loops.so:', response.data);
-
-    if (response.data.success) {
-      console.log('Invitation email sent successfully to:', invitation.email);
+    if (response.data?.success) {
       return true;
-    } else {
-      console.error('Failed to send invitation email:', response.data.error);
-      return false;
     }
+
+    console.error('Failed to send invitation email:', response.data?.error || 'Unknown error');
+    return false;
   } catch (error: any) {
+    // Never log request headers (contains Authorization bearer token)
     console.error('Error sending invitation email:', {
-      error: error.message,
-      response: error.response?.data,
-      config: {
-        url: error.config?.url,
-        method: error.config?.method,
-        headers: error.config?.headers,
-        data: error.config?.data
-      }
+      message: error?.message || 'Unknown error',
+      status: error?.response?.status,
     });
     return false;
   }

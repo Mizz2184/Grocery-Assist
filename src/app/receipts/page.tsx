@@ -129,8 +129,13 @@ export default function ReceiptsPage() {
       let parsed: ParsedReceiptData | null = null;
       let usedEngine: 'vision_ai' | 'offline_ocr' = 'offline_ocr';
 
+      const accessToken = await getAccessToken();
+      const authHeaders: Record<string, string> = accessToken
+        ? { Authorization: `Bearer ${accessToken}` }
+        : {};
+
       const activeKey = (overrideKey ?? clientAiKey).trim();
-      if (aiServerConfigured || activeKey) {
+      if ((aiServerConfigured || activeKey) && accessToken) {
         try {
           setScanStage('ai');
           setScanPct(42);
@@ -139,6 +144,7 @@ export default function ReceiptsPage() {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
+              ...authHeaders,
               ...(activeKey ? { 'x-receipt-ai-key': activeKey } : {}),
             },
             body: JSON.stringify({ imageBase64 }),
@@ -171,11 +177,11 @@ export default function ReceiptsPage() {
       setScanPct(92);
 
       let enrichedItems = parsed.items;
-      if (parsed.items.length > 0) {
+      if (parsed.items.length > 0 && accessToken) {
         try {
           const res = await fetch('/api/receipts/enrich', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeaders },
             body: JSON.stringify({
               storeId: parsed.storeId,
               items: parsed.items,

@@ -1,7 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getStoreInfo, normalizeStoreId } from '@/lib/stores';
 import { parseReceiptNumber } from '@/lib/receiptParser';
+import { checkRateLimit, getAuthenticatedSupabase } from '@/lib/serverSecurity';
 import { ParsedReceiptData, ReceiptLineItem } from '@/types/receipt';
+
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
+const MAX_BASE64_LENGTH = 8 * 1024 * 1024; // ~6MB binary image cap
 
 export const maxDuration = 60;
 
@@ -69,12 +80,16 @@ function extractJsonObject(text: string): any {
 }
 
 function parseBase64Payload(input: string): { mimeType: string; base64: string } | null {
-  if (!input) return null;
-  const match = input.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  if (!input || typeof input !== 'string') return null;
+  if (input.length > MAX_BASE64_LENGTH) return null;
+  const match = input.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/);
   if (match) {
-    return { mimeType: match[1], base64: match[2] };
+    const mimeType = match[1].toLowerCase();
+    if (!ALLOWED_IMAGE_MIME_TYPES.has(mimeType)) return null;
+    return { mimeType: mimeType === 'image/jpg' ? 'image/jpeg' : mimeType, base64: match[2].replace(/\s+/g, '') };
   }
-  return { mimeType: 'image/jpeg', base64: input };
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(input)) return null;
+  return { mimeType: 'image/jpeg', base64: input.replace(/\s+/g, '') };
 }
 
 function toNumber(val: unknown): number {
@@ -279,10 +294,30 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const auth = await getAuthenticatedSupabase(req);
+    if (!auth) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    const limit = checkRateLimit(`receipt-scan:${auth.user.id}`, 15, 5 * 60 * 1000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        { error: 'Too many scan requests. Please try again shortly.' },
+        { status: 429, headers: { 'Retry-After': String(limit.retryAfterSeconds) } }
+      );
+    }
+
     const body = await req.json();
-    const parsedImage = parseBase64Payload(body?.imageBase64 || '');
+    const rawImage = typeof body?.imageBase64 === 'string' ? body.imageBase64 : '';
+    if (rawImage.length > MAX_BASE64_LENGTH) {
+      return NextResponse.json(
+        { error: 'Receipt image is too large (max 6 MB).' },
+        { status: 413 }
+      );
+    }
+    const parsedImage = parseBase64Payload(rawImage);
     if (!parsedImage) {
-      return NextResponse.json({ error: 'Missing receipt image' }, { status: 400 });
+      return NextResponse.json({ error: 'Missing or invalid receipt image' }, { status: 400 });
     }
 
     const customKey =
@@ -352,7 +387,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         aiAvailable: true,
-        error: error?.message || 'Vision scan failed',
+        error: 'Vision scan failed. Falling back to local OCR.',
       },
       { status: 502 }
     );

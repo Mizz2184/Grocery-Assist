@@ -434,15 +434,22 @@ const translations: Record<string, string> = {
 export async function POST(request: NextRequest) {
   try {
     const { text, from, to } = await request.json();
-    
+
     // Return empty string if text is empty or null
-    if (!text || text.trim() === '') {
+    if (typeof text !== 'string' || text.trim() === '') {
       return NextResponse.json({ translatedText: '' });
     }
-    
-    if (!from || !to) {
+
+    if (text.length > 2000) {
       return NextResponse.json(
-        { error: 'Missing required parameters' },
+        { error: 'Text exceeds maximum length of 2000 characters' },
+        { status: 400 }
+      );
+    }
+
+    if ((from !== 'en' && from !== 'es') || (to !== 'en' && to !== 'es')) {
+      return NextResponse.json(
+        { error: 'Invalid language parameters' },
         { status: 400 }
       );
     }
