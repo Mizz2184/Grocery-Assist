@@ -50,6 +50,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:host="shop-assist.vercel.app" />
+                <data android:host="shopassist.paynecomputervision.com" />
                 <data android:pathPrefix="/auth/callback" />
                 <data android:pathPrefix="/reset-password" />
                 <data android:pathPrefix="/family/invitations" />

@@ -31,11 +31,15 @@ public class MainActivity extends BridgeActivity {
             return;
         }
 
-        // Only handle links to our own website (the server.url in capacitor.config.json)
+        // Only handle links to our own verified production domains
         Uri appUri = Uri.parse(bridge.getAppUrl());
-        boolean sameSite = "https".equalsIgnoreCase(link.getScheme())
-                && appUri.getHost() != null
-                && appUri.getHost().equalsIgnoreCase(link.getHost());
+        String linkHost = link.getHost();
+        boolean isAllowedHost = linkHost != null && (
+                linkHost.equalsIgnoreCase(appUri.getHost())
+                        || "shop-assist.vercel.app".equalsIgnoreCase(linkHost)
+                        || "shopassist.paynecomputervision.com".equalsIgnoreCase(linkHost)
+        );
+        boolean sameSite = "https".equalsIgnoreCase(link.getScheme()) && isAllowedHost;
         if (!sameSite) {
             return;
         }

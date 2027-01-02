@@ -23,18 +23,50 @@ function escapeHtml(value: string): string {
 }
 
 const PRODUCTION_APP_URL = 'https://shop-assist.vercel.app';
+const ALLOWED_PRODUCTION_ORIGINS = new Set([
+  'https://shop-assist.vercel.app',
+  'https://shopassist.paynecomputervision.com',
+]);
+
+/**
+ * Turn an email fallback like "john.doe@gmail.com" into a friendly name ("John Doe")
+ * so raw email addresses never appear in the Subject line (a common spam-filter trigger).
+ */
+function formatInviterDisplayName(rawName: string): string {
+  const trimmed = (rawName || '').trim();
+  if (!trimmed) return 'A family member';
+  if (!trimmed.includes('@')) return trimmed;
+  const localPart = trimmed.split('@')[0] || '';
+  const cleaned = localPart
+    .replace(/[._+-]+/g, ' ')
+    .replace(/\d+$/g, '')
+    .trim();
+  if (cleaned.length < 2) return 'A family member';
+  return cleaned
+    .split(/\s+/)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
 
 /**
  * Generate an invitation link.
- * Always prefers the canonical production domain (https://shop-assist.vercel.app)
- * so Android App Links open inside the Shop Assist app instead of Vercel preview URLs.
+ * Prefers NEXT_PUBLIC_APP_URL, then recognized production custom domains
+ * (e.g. https://shopassist.paynecomputervision.com), falling back to
+ * https://shop-assist.vercel.app so Vercel preview URLs are never emailed.
  */
 export function generateInvitationLink(invitationId: string, origin?: string): string {
   const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const normalizedOrigin = origin?.replace(/\/+$/, '');
   const isLocalDev =
-    origin &&
-    (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
-  const rawBase = configured || (isLocalDev ? origin : PRODUCTION_APP_URL);
+    normalizedOrigin &&
+    (normalizedOrigin.startsWith('http://localhost:') ||
+      normalizedOrigin.startsWith('http://127.0.0.1:'));
+  const isAllowedProd =
+    normalizedOrigin && ALLOWED_PRODUCTION_ORIGINS.has(normalizedOrigin);
+
+  const rawBase =
+    configured ||
+    (isAllowedProd ? normalizedOrigin : isLocalDev ? normalizedOrigin : PRODUCTION_APP_URL);
   const baseUrl = rawBase.replace(/\/+$/, '');
   return `${baseUrl}/family/invitations/${invitationId}`;
 }
@@ -143,6 +175,7 @@ export async function sendFamilyInvitationEmail(
   options?: { isResend?: boolean }
 ): Promise<EmailDeliveryResult> {
   const invitationLink = generateInvitationLink(invitation.id, origin);
+  const safeInviterName = formatInviterDisplayName(inviterName);
   const expiresDate = new Date(invitation.expires_at).toLocaleDateString('en-US', {
     year: 'numeric',
     month: 'short',
@@ -155,16 +188,16 @@ export async function sendFamilyInvitationEmail(
     const resend = new Resend(resendApiKey);
     const fromAddress = process.env.EMAIL_FROM?.trim() || DEFAULT_FROM_ADDRESS;
     const replyToAddress = process.env.EMAIL_REPLY_TO?.trim() || DEFAULT_REPLY_TO;
-    const subject = `${inviterName} invited you to join ${familyName} on Shop Assist`;
+    const subject = `${safeInviterName} invited you to join ${familyName} on Shop Assist`;
     const html = buildInvitationHtml({
-      inviterName,
+      inviterName: safeInviterName,
       familyName,
       role: invitation.role,
       invitationLink,
       expiresDate,
     });
     const text = buildInvitationText({
-      inviterName,
+      inviterName: safeInviterName,
       familyName,
       role: invitation.role,
       invitationLink,
