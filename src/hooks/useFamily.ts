@@ -1,7 +1,12 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { toast } from 'react-hot-toast';
+import { toast as uiToast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
+
+const toast = {
+  success: (message: string) => uiToast({ title: message }),
+  error: (message: string) => uiToast({ title: message, variant: 'destructive' }),
+};
 import {
   FamilyGroup,
   FamilyMember,
@@ -639,8 +644,7 @@ export const useFamily = (initialFamilyId?: string) => {
       setNotifications(data);
       return data;
     } catch (error) {
-      console.error('Error fetching notifications:', error);
-      setError('Failed to fetch notifications');
+      console.warn('Error fetching notifications:', error);
       return [];
     }
   }, [session]);

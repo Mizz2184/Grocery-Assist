@@ -64,6 +64,7 @@ export default function FamilyPage() {
   const [newGroupName, setNewGroupName] = useState('');
   const [newListName, setNewListName] = useState('');
   const [createdInvite, setCreatedInvite] = useState<FamilyInvitation | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [resendingId, setResendingId] = useState<string | null>(null);
   const [respondingId, setRespondingId] = useState<string | null>(null);
@@ -195,6 +196,7 @@ export default function FamilyPage() {
     e.preventDefault();
     if (!currentFamily || !inviteEmail.trim()) return;
     setSubmitting(true);
+    setInviteError(null);
     try {
       const res = await createInvitation(currentFamily.id, inviteEmail.trim(), inviteRole);
       if (res) {
@@ -208,14 +210,26 @@ export default function FamilyPage() {
         } else {
           toast({
             title: t('Invitation created', 'Invitación creada'),
-            description: t(
-              'Share the invite link below or tap Email app to send.',
-              'Comparte el enlace abajo o toca App de correo para enviar.'
-            ),
+            description:
+              res.emailError ||
+              t(
+                'Share the invite link below or tap Email app to send.',
+                'Comparte el enlace abajo o toca App de correo para enviar.'
+              ),
           });
         }
+      } else {
+        setInviteError(
+          t(
+            'Could not create the invitation. Check the email address and make sure you are the family admin.',
+            'No se pudo crear la invitación. Verifica el correo y que seas administrador del grupo.'
+          )
+        );
       }
-    } catch {
+    } catch (err: any) {
+      setInviteError(
+        err?.message || t('Could not send invitation', 'No se pudo enviar la invitación')
+      );
       toast({
         title: t('Could not send invitation', 'No se pudo enviar la invitación'),
         variant: 'destructive',
@@ -713,6 +727,12 @@ export default function FamilyPage() {
                   {getInviteUrl(createdInvite)}
                 </div>
 
+                {!createdInvite.emailSent && createdInvite.emailError && (
+                  <div className="rounded-[12px] bg-[var(--coral)] text-[var(--discount)] px-3.5 py-2.5 text-[12px] font-medium">
+                    {t('Email note:', 'Nota de correo:')} {createdInvite.emailError}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
                     type="button"
@@ -767,6 +787,11 @@ export default function FamilyPage() {
                 </p>
 
                 <form onSubmit={handleSendInvite} className="space-y-4">
+                  {inviteError && (
+                    <div className="rounded-[12px] bg-[var(--coral)] text-[var(--discount)] px-3.5 py-2.5 text-[13px] font-medium">
+                      {inviteError}
+                    </div>
+                  )}
                   <div>
                     <label className="block text-[13px] font-semibold text-[var(--ink)] mb-1.5">
                       {t('Email address', 'Correo electrónico')}

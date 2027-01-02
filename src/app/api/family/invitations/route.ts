@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + 7);
 
-    const { data: invitation, error: invitationError } = await supabaseClient
+    let { data: invitation, error: invitationError } = await supabaseClient
       .from('family_invitations')
       .insert({
         id: invitationId,
@@ -167,9 +167,38 @@ export async function POST(request: NextRequest) {
       .select()
       .single();
 
+    // Compatibility fallback if the live table uses inviter_id instead of invited_by
+    if (invitationError && String(invitationError.message || '').includes('invited_by')) {
+      const retry = await supabaseClient
+        .from('family_invitations')
+        .insert({
+          id: invitationId,
+          family_id: familyId,
+          email: normalizedEmail,
+          role,
+          status: 'pending',
+          inviter_id: user.id,
+          expires_at: expiresAt.toISOString(),
+        })
+        .select()
+        .single();
+      invitation = retry.data;
+      invitationError = retry.error;
+    }
+
     if (invitationError || !invitation) {
       console.error('Error creating invitation:', invitationError);
-      return NextResponse.json({ error: 'Failed to create invitation' }, { status: 500 });
+      const code = invitationError?.code;
+      const friendlyError =
+        code === '23505'
+          ? 'An invitation for this email already exists.'
+          : code === '42501'
+          ? 'Database permission denied creating invitation. Run supabase_security_hardening.sql in Supabase.'
+          : 'Failed to create invitation';
+      return NextResponse.json(
+        { error: friendlyError },
+        { status: code === '23505' ? 400 : 500 }
+      );
     }
 
     const origin = request.nextUrl.origin;

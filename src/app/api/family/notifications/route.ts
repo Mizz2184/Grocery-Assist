@@ -1,6 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedSupabase, isValidUuid } from '@/lib/serverSecurity';
 
+function isMissingTableOrColumn(error: any): boolean {
+  const code = String(error?.code || '');
+  const msg = String(error?.message || '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === 'PGRST200' ||
+    code === 'PGRST204' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache') ||
+    msg.includes('relationship')
+  );
+}
+
 // Get notifications for the current user
 export async function GET(request: NextRequest) {
   try {
@@ -10,7 +25,11 @@ export async function GET(request: NextRequest) {
     }
     const { user, supabaseClient } = auth;
 
-    const { data: notifications, error: fetchError } = await supabaseClient
+    let notifications: any[] | null = null;
+    let fetchError: any = null;
+
+    // 1. Try enriched query with family group name
+    const primary = await supabaseClient
       .from('notifications')
       .select(`
         id,
@@ -28,30 +47,51 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false })
       .limit(100);
 
+    notifications = primary.data;
+    fetchError = primary.error;
+
+    // 2. Fallback to simple select('*') if join/relationship or optional columns differ
     if (fetchError) {
-      console.error('Error fetching notifications:', fetchError);
-      return NextResponse.json({ error: 'Failed to fetch notifications' }, { status: 500 });
+      console.warn('Primary notifications query failed, trying simple query:', fetchError.code, fetchError.message);
+      const fallback = await supabaseClient
+        .from('notifications')
+        .select('*')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (!fallback.error) {
+        notifications = fallback.data;
+        fetchError = null;
+      } else if (isMissingTableOrColumn(fallback.error)) {
+        // Table not provisioned yet — return empty list gracefully instead of 500
+        return NextResponse.json([]);
+      } else {
+        fetchError = fallback.error;
+      }
     }
 
-    const senderIds = (notifications || [])
+    if (fetchError) {
+      console.error('Error fetching notifications:', fetchError);
+      return NextResponse.json([]);
+    }
+
+    const rows = notifications || [];
+    const senderIds = rows
       .map((n) => n.sender_id)
       .filter((id): id is string => Boolean(id));
 
     const senderProfileMap = new Map<string, { id: string; name: string | null; avatar_url: string | null }>();
     if (senderIds.length > 0) {
-      const { data: senderProfiles, error: profilesError } = await supabaseClient
+      const { data: senderProfiles } = await supabaseClient
         .from('profiles')
         .select('id, name, avatar_url')
         .in('id', senderIds);
 
-      if (profilesError) {
-        console.error('Error fetching sender profiles:', profilesError);
-      } else {
-        senderProfiles?.forEach((profile) => senderProfileMap.set(profile.id, profile));
-      }
+      senderProfiles?.forEach((profile) => senderProfileMap.set(profile.id, profile));
     }
 
-    const transformedNotifications = (notifications || []).map((notification) => ({
+    const transformedNotifications = rows.map((notification) => ({
       ...notification,
       sender: notification.sender_id
         ? senderProfileMap.get(notification.sender_id) || { name: 'Unknown User', avatar_url: null }
@@ -61,7 +101,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(transformedNotifications);
   } catch (error) {
     console.error('Unexpected error in GET /api/family/notifications:', error);
-    return NextResponse.json({ error: 'An unexpected error occurred' }, { status: 500 });
+    return NextResponse.json([]);
   }
 }
 
