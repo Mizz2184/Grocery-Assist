@@ -133,7 +133,9 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       setIsLoading(false);
     });
 
-    const refreshTimer = setInterval(async () => {
+    const refreshIfNeeded = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       const current = sessionRef.current;
       if (current?.expires_at) {
         const now = Math.floor(Date.now() / 1000);
@@ -141,12 +143,25 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           await refreshSession();
         }
       }
-    }, 5 * 60 * 1000);
+    };
+
+    const refreshTimer = setInterval(refreshIfNeeded, 5 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshIfNeeded();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
 
     return () => {
       mounted = false;
       subscription.unsubscribe();
       clearInterval(refreshTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
     };
   }, [refreshSession, updateSessionState]);
 

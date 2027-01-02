@@ -15,7 +15,8 @@ export const subscribeToFamilyUpdates = (
 ) => {
   // Unsubscribe from any existing subscription
   if (familyChannel) {
-    familyChannel.unsubscribe();
+    supabase.removeChannel(familyChannel);
+    familyChannel = null;
   }
 
   // Create a new channel for the family group
@@ -40,7 +41,6 @@ export const subscribeToFamilyUpdates = (
           event: '*',
           schema: 'public',
           table: 'shared_list_items',
-          filter: `list_id=in.(select id from shared_grocery_lists where family_id='${familyId}')`
         },
         (payload) => callbacks.onListUpdate?.(payload)
       );
@@ -75,18 +75,14 @@ export const subscribeToFamilyUpdates = (
 
   // Subscribe to the channel
   familyChannel.subscribe((status) => {
-    if (status === 'SUBSCRIBED') {
-      console.log(`Subscribed to family updates for family ${familyId}`);
-    } else if (status === 'CLOSED') {
-      console.log(`Subscription closed for family ${familyId}`);
-    } else if (status === 'CHANNEL_ERROR') {
-      console.error(`Error in family subscription for family ${familyId}`);
+    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+      console.warn(`Family realtime channel ${status} for family ${familyId}`);
     }
   });
 
   return () => {
     if (familyChannel) {
-      familyChannel.unsubscribe();
+      supabase.removeChannel(familyChannel);
       familyChannel = null;
     }
   };
@@ -94,7 +90,7 @@ export const subscribeToFamilyUpdates = (
 
 export const unsubscribeFromFamilyUpdates = () => {
   if (familyChannel) {
-    familyChannel.unsubscribe();
+    supabase.removeChannel(familyChannel);
     familyChannel = null;
   }
 };
