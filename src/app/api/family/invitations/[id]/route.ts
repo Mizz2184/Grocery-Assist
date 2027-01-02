@@ -290,12 +290,14 @@ export async function POST(request: NextRequest) {
       invitation,
       familyName,
       inviterName,
-      origin
+      origin,
+      { isResend: true }
     );
 
     return NextResponse.json({
       emailSent: emailResult.sent,
       emailProvider: emailResult.provider,
+      emailId: emailResult.emailId,
       emailError: emailResult.error,
       invitationLink,
     });

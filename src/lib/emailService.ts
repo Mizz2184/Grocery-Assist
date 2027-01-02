@@ -1,14 +1,17 @@
-import { FamilyInvitation } from '@/types/family';
+import { Resend } from 'resend';
 import axios from 'axios';
+import { FamilyInvitation } from '@/types/family';
 
 export interface EmailDeliveryResult {
   sent: boolean;
   provider: 'resend' | 'loops' | 'none';
+  emailId?: string;
   error?: string;
 }
 
 const LOOPS_API_URL = 'https://app.loops.so/api/v1/transactional';
-const RESEND_API_URL = 'https://api.resend.com/emails';
+const DEFAULT_FROM_ADDRESS = 'Shop Assist <invites@paynecomputervision.com>';
+const DEFAULT_REPLY_TO = 'work@paynecomputervision.com';
 
 function escapeHtml(value: string): string {
   return value
@@ -84,15 +87,34 @@ function buildInvitationHtml(params: {
 </html>`;
 }
 
+function buildInvitationText(params: {
+  inviterName: string;
+  familyName: string;
+  role: string;
+  invitationLink: string;
+  expiresDate: string;
+}): string {
+  return [
+    `You're invited to join "${params.familyName}" on Shop Assist!`,
+    '',
+    `${params.inviterName} invited you to join the "${params.familyName}" family group as an ${params.role} so you can share grocery lists and compare prices together.`,
+    '',
+    `Accept your invitation here: ${params.invitationLink}`,
+    '',
+    `This invitation expires on ${params.expiresDate}.`,
+  ].join('\n');
+}
+
 /**
- * Send a family invitation email via Resend (preferred) or Loops.so (fallback).
- * Reads env vars at request time so serverless updates take effect immediately.
+ * Send a family invitation email using the official Resend Node.js SDK
+ * (falls back to Loops.so only if RESEND_API_KEY is not set).
  */
 export async function sendFamilyInvitationEmail(
   invitation: Pick<FamilyInvitation, 'id' | 'email' | 'role' | 'expires_at'>,
   familyName: string,
   inviterName: string,
-  origin?: string
+  origin?: string,
+  options?: { isResend?: boolean }
 ): Promise<EmailDeliveryResult> {
   const invitationLink = generateInvitationLink(invitation.id, origin);
   const expiresDate = new Date(invitation.expires_at).toLocaleDateString('en-US', {
@@ -101,58 +123,67 @@ export async function sendFamilyInvitationEmail(
     day: 'numeric',
   });
 
-  // 1. Prefer Resend if configured (zero template setup, works immediately)
+  // 1. Official Resend Node.js SDK (server-side RESEND_API_KEY only)
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
   if (resendApiKey) {
-    try {
-      const fromAddress =
-        process.env.EMAIL_FROM?.trim() || 'Shop Assist <onboarding@resend.dev>';
-      const subject = `${inviterName} invited you to join ${familyName} on Shop Assist`;
-      const html = buildInvitationHtml({
-        inviterName,
-        familyName,
-        role: invitation.role,
-        invitationLink,
-        expiresDate,
-      });
+    const resend = new Resend(resendApiKey);
+    const fromAddress = process.env.EMAIL_FROM?.trim() || DEFAULT_FROM_ADDRESS;
+    const replyToAddress = process.env.EMAIL_REPLY_TO?.trim() || DEFAULT_REPLY_TO;
+    const subject = `${inviterName} invited you to join ${familyName} on Shop Assist`;
+    const html = buildInvitationHtml({
+      inviterName,
+      familyName,
+      role: invitation.role,
+      invitationLink,
+      expiresDate,
+    });
+    const text = buildInvitationText({
+      inviterName,
+      familyName,
+      role: invitation.role,
+      invitationLink,
+      expiresDate,
+    });
 
-      const res = await fetch(RESEND_API_URL, {
-        method: 'POST',
-        signal: AbortSignal.timeout(10000),
-        headers: {
-          Authorization: `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [invitation.email],
-          subject,
-          html,
-        }),
-      });
+    const idempotencyKey = options?.isResend
+      ? `family-invitation-resend/${invitation.id}-${Date.now()}`
+      : `family-invitation/${invitation.id}`;
 
-      if (res.ok) {
-        return { sent: true, provider: 'resend' };
+    const { data, error } = await resend.emails.send(
+      {
+        from: fromAddress,
+        to: [invitation.email],
+        replyTo: replyToAddress,
+        subject,
+        html,
+        text,
+        tags: [{ name: 'category', value: 'family_invitation' }],
+      },
+      {
+        idempotencyKey,
       }
+    );
 
-      const errData = await res.json().catch(() => ({}));
-      const errMsg =
-        typeof errData?.message === 'string'
-          ? errData.message
-          : `Resend returned HTTP ${res.status}`;
-      console.error('Resend invitation email failed:', { status: res.status, message: errMsg });
-      return { sent: false, provider: 'resend', error: errMsg };
-    } catch (error: any) {
-      console.error('Resend invitation email error:', error?.message || 'Unknown error');
+    if (error) {
+      console.error('Resend invitation email error:', {
+        name: error.name,
+        message: error.message,
+      });
       return {
         sent: false,
         provider: 'resend',
-        error: 'Email provider timed out or was unreachable.',
+        error: error.message || 'Resend could not deliver this email.',
       };
     }
+
+    return {
+      sent: true,
+      provider: 'resend',
+      emailId: data?.id,
+    };
   }
 
-  // 2. Fallback to Loops.so if configured (server-side only; supports legacy env name until renamed)
+  // 2. Fallback to Loops.so only if Resend is not configured
   const loopsApiKey = (
     process.env.LOOPS_API_KEY ||
     process.env.NEXT_PUBLIC_LOOPS_API_KEY ||
@@ -202,7 +233,6 @@ export async function sendFamilyInvitationEmail(
       console.error('Loops invitation email failed:', errMsg);
       return { sent: false, provider: 'loops', error: errMsg };
     } catch (error: any) {
-      // Never log request headers (contains Authorization bearer token)
       const status = error?.response?.status;
       const errMsg =
         error?.response?.data?.message ||
@@ -217,6 +247,6 @@ export async function sendFamilyInvitationEmail(
   return {
     sent: false,
     provider: 'none',
-    error: 'No email provider configured (set RESEND_API_KEY or LOOPS_API_KEY in Vercel).',
+    error: 'RESEND_API_KEY is not configured on the server yet.',
   };
 }

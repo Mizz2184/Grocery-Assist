@@ -48,6 +48,7 @@
     "react-hot-toast": "^2.5.2",
     "react-webcam": "^7.2.0",
     "react-zxing": "^2.1.0",
+    "resend": "^6.51.3",
     "tailwind-merge": "^3.0.2",
     "tesseract.js": "^7.0.0",
     "typescript": "^5.8.2",
