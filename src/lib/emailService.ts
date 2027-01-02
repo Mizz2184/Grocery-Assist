@@ -53,38 +53,55 @@ function buildInvitationHtml(params: {
   const expires = escapeHtml(params.expiresDate);
 
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invitation to join ${family} on Shop Assist</title>
 </head>
-<body style="margin:0;padding:24px;background-color:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#111827;">
+<body style="margin:0;padding:24px 16px;background-color:#f6f7f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1a1d1e;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+    ${inviter} invited you to join the ${family} shared grocery list on Shop Assist.
+  </div>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb;">
     <tr>
-      <td style="background:#009e49;padding:24px 28px;color:#ffffff;">
-        <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;opacity:0.85;font-weight:600;">Shop Assist · Family Group</div>
-        <h1 style="margin:6px 0 0;font-size:22px;line-height:1.3;font-weight:700;">You're invited to join ${family}</h1>
+      <td style="background:#165b33;padding:22px 28px;color:#ffffff;">
+        <div style="font-size:13px;font-weight:600;opacity:0.9;">Shop Assist</div>
+        <h1 style="margin:6px 0 0;font-size:20px;line-height:1.35;font-weight:700;color:#ffffff;">Join ${family}</h1>
       </td>
     </tr>
     <tr>
-      <td style="padding:28px;">
-        <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#374151;">
-          <strong>${inviter}</strong> invited you to join the <strong>${family}</strong> family group on Shop Assist as an <strong>${role}</strong> so you can share grocery lists and compare supermarket prices together.
+      <td style="padding:26px 28px;">
+        <p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#1a1d1e;">
+          Hi,
         </p>
-        <div style="margin:24px 0;text-align:center;">
-          <a href="${link}" style="display:inline-block;background:#009e49;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:13px 28px;border-radius:12px;">
-            Accept Invitation
-          </a>
-        </div>
-        <p style="margin:0 0 10px;font-size:13px;line-height:1.5;color:#6b7280;">
-          Or open this link in your browser or Shop Assist app:
+        <p style="margin:0 0 18px;font-size:15px;line-height:1.6;color:#374151;">
+          <strong>${inviter}</strong> invited you to join the <strong>${family}</strong> family group on Shop Assist as an <strong>${role}</strong>. Once you accept, you can view and share grocery lists together.
         </p>
-        <p style="margin:0 0 18px;font-size:12px;word-break:break-all;color:#009e49;">
-          <a href="${link}" style="color:#009e49;">${link}</a>
+        <table role="presentation" cellspacing="0" cellpadding="0" style="margin:22px 0;">
+          <tr>
+            <td style="border-radius:12px;background:#165b33;">
+              <a href="${link}" style="display:inline-block;color:#ffffff;text-decoration:none;font-weight:600;font-size:15px;padding:12px 24px;border-radius:12px;">
+                Accept invitation
+              </a>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:0 0 8px;font-size:13px;line-height:1.5;color:#5b636b;">
+          If the button does not work, copy and open this link:
         </p>
-        <p style="margin:0;font-size:12px;color:#9ca3af;">
-          This invitation expires on ${expires}. If you didn't expect this invitation, you can safely ignore this email.
+        <p style="margin:0 0 20px;font-size:12px;line-height:1.5;word-break:break-all;">
+          <a href="${link}" style="color:#165b33;text-decoration:underline;">${link}</a>
         </p>
+        <p style="margin:0;font-size:12px;line-height:1.5;color:#6b7280;">
+          This invitation expires on ${expires}. If you were not expecting this invitation, you can ignore this email.
+        </p>
+      </td>
+    </tr>
+    <tr>
+      <td style="padding:16px 28px;background:#f9fafb;border-top:1px solid #e5e7eb;font-size:12px;line-height:1.5;color:#6b7280;">
+        Sent by Shop Assist &middot; Payne Computer Vision<br />
+        Questions? Reply to this email or contact <a href="mailto:work@paynecomputervision.com" style="color:#165b33;text-decoration:none;">work@paynecomputervision.com</a>.
       </td>
     </tr>
   </table>
@@ -100,13 +117,17 @@ function buildInvitationText(params: {
   expiresDate: string;
 }): string {
   return [
-    `You're invited to join "${params.familyName}" on Shop Assist!`,
+    'Hi,',
     '',
-    `${params.inviterName} invited you to join the "${params.familyName}" family group as an ${params.role} so you can share grocery lists and compare prices together.`,
+    `${params.inviterName} invited you to join the "${params.familyName}" family group on Shop Assist as an ${params.role}.`,
+    'Once you accept, you can view and share grocery lists together.',
     '',
-    `Accept your invitation here: ${params.invitationLink}`,
+    `Accept your invitation: ${params.invitationLink}`,
     '',
-    `This invitation expires on ${params.expiresDate}.`,
+    `This invitation expires on ${params.expiresDate}. If you were not expecting this email, you can ignore it.`,
+    '',
+    'Shop Assist - Payne Computer Vision',
+    'Support: work@paynecomputervision.com',
   ].join('\n');
 }
 
@@ -162,6 +183,9 @@ export async function sendFamilyInvitationEmail(
         subject,
         html,
         text,
+        headers: {
+          'X-Entity-Ref-ID': invitation.id,
+        },
         tags: [{ name: 'category', value: 'family_invitation' }],
       },
       {
