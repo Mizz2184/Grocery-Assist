@@ -1,9 +1,11 @@
 import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { cookies } from 'next/headers';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   createAuthedSupabaseClient,
   extractBearerToken,
+  getSupabaseConfig,
   isValidUuid,
 } from '@/lib/serverSecurity';
 import {
@@ -19,6 +21,20 @@ function getRequestSupabase(request: NextRequest) {
   return createRouteHandlerClient({ cookies });
 }
 
+/**
+ * Server-only admin client used ONLY after verifying the caller's Supabase Auth JWT,
+ * allowing single-use 128-bit UUIDv4 invitation links to be accepted even when the
+ * recipient signs in with a different email alias (e.g. Google Sign-In).
+ */
+function getOptionalAdminClient(): SupabaseClient | null {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!serviceRoleKey) return null;
+  const { url } = getSupabaseConfig();
+  return createClient(url, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 export async function GET(request: NextRequest) {
   const pathParts = request.nextUrl.pathname.split('/');
   const invitationId = pathParts[pathParts.length - 1];
@@ -28,12 +44,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const supabase = getRequestSupabase(request);
+    const userSupabase = getRequestSupabase(request);
 
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await userSupabase.auth.getUser();
 
     if (userError || !user) {
       return NextResponse.json(
@@ -42,7 +58,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const { data: invitation, error: invitationError } = await supabase
+    const db = getOptionalAdminClient() || userSupabase;
+
+    const { data: invitation, error: invitationError } = await db
       .from('family_invitations')
       .select('*, family:family_id(name)')
       .eq('id', invitationId)
@@ -52,40 +70,31 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
     }
 
-    const isInvitee =
-      Boolean(user.email) &&
-      invitation.email?.toLowerCase() === user.email?.toLowerCase();
-
-    let isFamilyMember = false;
-    if (!isInvitee) {
-      const { data: member } = await supabase
-        .from('family_members')
-        .select('id')
-        .eq('family_id', invitation.family_id)
-        .eq('user_id', user.id)
-        .maybeSingle();
-      isFamilyMember = Boolean(member);
-    }
-
-    if (!isInvitee && !isFamilyMember) {
-      return NextResponse.json(
-        { error: 'This invitation was sent to a different email address.' },
-        { status: 403 }
-      );
-    }
-
     const now = new Date();
     const expiresAt = new Date(invitation.expires_at);
     if (now > expiresAt) {
       return NextResponse.json({ error: 'Invitation has expired' }, { status: 410 });
     }
 
+    // Check if the authenticated user is already a member of this family group
+    const { data: existingMembership } = await db
+      .from('family_members')
+      .select('id, role')
+      .eq('family_id', invitation.family_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    const isExactEmailMatch =
+      Boolean(user.email) &&
+      invitation.email?.toLowerCase() === user.email?.toLowerCase();
+
     let inviterName = 'A family admin';
-    if (invitation.invited_by) {
-      const { data: inviterProfile } = await supabase
+    const inviterUserId = invitation.invited_by || invitation.inviter_id;
+    if (inviterUserId) {
+      const { data: inviterProfile } = await db
         .from('profiles')
         .select('name')
-        .eq('id', invitation.invited_by)
+        .eq('id', inviterUserId)
         .maybeSingle();
       if (inviterProfile?.name) {
         inviterName = inviterProfile.name;
@@ -94,7 +103,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({
       id: invitation.id,
-      email: invitation.email,
+      // Only return invited email PII when it matches the signed-in user or an existing family member
+      email: isExactEmailMatch || existingMembership ? invitation.email : undefined,
+      emailMatchesAccount: isExactEmailMatch,
+      alreadyMember: Boolean(existingMembership),
       role: invitation.role,
       status: invitation.status,
       familyId: invitation.family_id,
@@ -126,17 +138,20 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const supabase = getRequestSupabase(request);
+    const userSupabase = getRequestSupabase(request);
     const {
       data: { user },
       error: userError,
-    } = await supabase.auth.getUser();
+    } = await userSupabase.auth.getUser();
 
     if (userError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: invitation, error: invitationError } = await supabase
+    const adminClient = getOptionalAdminClient();
+    const db = adminClient || userSupabase;
+
+    const { data: invitation, error: invitationError } = await db
       .from('family_invitations')
       .select('*')
       .eq('id', invitationId)
@@ -144,13 +159,6 @@ export async function PATCH(request: NextRequest) {
 
     if (invitationError || !invitation) {
       return NextResponse.json({ error: 'Invitation not found' }, { status: 404 });
-    }
-
-    if (!user.email || invitation.email?.toLowerCase() !== user.email.toLowerCase()) {
-      return NextResponse.json(
-        { error: 'This invitation was sent to a different email address.' },
-        { status: 403 }
-      );
     }
 
     const now = new Date();
@@ -166,37 +174,71 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
+    // Check if the caller is already in this family group
+    const { data: existingMember } = await db
+      .from('family_members')
+      .select('id')
+      .eq('family_id', invitation.family_id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (existingMember) {
+      return NextResponse.json({
+        message: 'You are already a member of this family group',
+        familyId: invitation.family_id,
+        alreadyMember: true,
+      });
+    }
+
     if (action === 'accept') {
-      // Try atomic RPC first; fall back cleanly to direct insert + update if RPC isn't installed
-      const { error: transactionError } = await supabase.rpc('handle_invitation_acceptance', {
-        p_invitation_id: invitationId,
-        p_user_id: user.id,
+      // Atomically claim the single-use pending invitation first to prevent race/reuse
+      const { data: claimed, error: claimError } = await db
+        .from('family_invitations')
+        .update({ status: 'accepted' })
+        .eq('id', invitationId)
+        .eq('status', 'pending')
+        .select('id')
+        .maybeSingle();
+
+      if (claimError || !claimed) {
+        console.error('Error claiming invitation:', claimError);
+        return NextResponse.json(
+          { error: 'Invitation has already been used or could not be accepted.' },
+          { status: 409 }
+        );
+      }
+
+      // Insert caller into family_members (with schema fallback if email column isn't present)
+      const invitedBy = invitation.invited_by || invitation.inviter_id || null;
+      let { error: memberError } = await db.from('family_members').insert({
+        family_id: invitation.family_id,
+        user_id: user.id,
+        email: user.email?.toLowerCase() || invitation.email,
+        role: invitation.role,
+        invited_by: invitedBy,
       });
 
-      if (transactionError) {
-        const { error: memberError } = await supabase
-          .from('family_members')
-          .insert({
-            family_id: invitation.family_id,
-            user_id: user.id,
-            email: user.email.toLowerCase(),
-            role: invitation.role,
-            invited_by: invitation.invited_by,
-          });
+      if (memberError && String(memberError.message || '').includes('email')) {
+        const retry = await db.from('family_members').insert({
+          family_id: invitation.family_id,
+          user_id: user.id,
+          role: invitation.role,
+          invited_by: invitedBy,
+        });
+        memberError = retry.error;
+      }
 
-        if (memberError && memberError.code !== '23505') {
-          console.error('Error accepting invitation (direct fallback):', memberError);
-          return NextResponse.json({ error: 'Failed to accept invitation' }, { status: 500 });
-        }
-
-        const { error: statusUpdateError } = await supabase
+      if (memberError && memberError.code !== '23505') {
+        console.error('Error adding member to family group:', memberError);
+        // Roll back invitation status back to pending so the link still works
+        await db
           .from('family_invitations')
-          .update({ status: 'accepted' })
+          .update({ status: 'pending' })
           .eq('id', invitationId);
-
-        if (statusUpdateError) {
-          console.error('Error updating invitation status:', statusUpdateError);
-        }
+        return NextResponse.json(
+          { error: 'Failed to join family group. Please try again.' },
+          { status: 500 }
+        );
       }
 
       return NextResponse.json({
@@ -204,10 +246,11 @@ export async function PATCH(request: NextRequest) {
         familyId: invitation.family_id,
       });
     } else {
-      const { error: updateError } = await supabase
+      const { error: updateError } = await db
         .from('family_invitations')
         .update({ status: 'rejected' })
-        .eq('id', invitationId);
+        .eq('id', invitationId)
+        .eq('status', 'pending');
 
       if (updateError) {
         console.error('Error rejecting invitation:', updateError);

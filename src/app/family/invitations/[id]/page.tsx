@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { Loader2, CheckCircle, XCircle, AlertTriangle, Users } from 'lucide-react';
+import { Loader2, CheckCircle, XCircle, AlertTriangle, Users, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAppContext } from '@/contexts/AppContext';
 import TopBar from '@/components/mobile/TopBar';
@@ -11,7 +11,7 @@ import TopBar from '@/components/mobile/TopBar';
 export default function InvitationPage() {
   const params = useParams();
   const router = useRouter();
-  const { user, isLoading: authLoading, getAccessToken } = useAuth();
+  const { user, isLoading: authLoading, getAccessToken, signOut } = useAuth();
   const { t } = useAppContext();
   const invitationId = params.id as string;
 
@@ -19,7 +19,9 @@ export default function InvitationPage() {
   const [invitation, setInvitation] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [status, setStatus] = useState<'pending' | 'accepted' | 'rejected' | 'expired' | 'not-found'>('pending');
+  const [status, setStatus] = useState<
+    'pending' | 'accepted' | 'rejected' | 'expired' | 'not-found' | 'already-member'
+  >('pending');
 
   useEffect(() => {
     if (authLoading) return;
@@ -62,7 +64,11 @@ export default function InvitationPage() {
 
         const invitationData = await response.json();
         setInvitation(invitationData);
-        setStatus(invitationData.status || 'pending');
+        if (invitationData.alreadyMember) {
+          setStatus('already-member');
+        } else {
+          setStatus(invitationData.status || 'pending');
+        }
         localStorage.removeItem('pendingInvitation');
         localStorage.removeItem('pendingInvitationAction');
       } catch (err) {
@@ -75,6 +81,12 @@ export default function InvitationPage() {
 
     fetchInvitation();
   }, [authLoading, user, invitationId, getAccessToken, router]);
+
+  const handleSwitchAccount = async () => {
+    localStorage.setItem('pendingInvitation', invitationId);
+    await signOut();
+    router.replace(`/login?redirect=${encodeURIComponent(`/family/invitations/${invitationId}`)}`);
+  };
 
   const handleRespond = async (action: 'accept' | 'reject') => {
     try {
@@ -160,14 +172,57 @@ export default function InvitationPage() {
               {t('Go to Family', 'Ir a Familia')}
             </Link>
           </div>
+        ) : status === 'already-member' ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <CheckCircle className="h-11 w-11 text-[var(--brand-green)] mx-auto" />
+            <h1 className="t-title text-[19px]">
+              {t("You're already in this family!", '¡Ya eres parte de esta familia!')}
+            </h1>
+            <p className="t-body">
+              {t(
+                `Signed in as ${user?.email || 'your account'}. You already have access to ${
+                  invitation?.familyName || 'this family group'
+                }.`,
+                `Sesión iniciada como ${user?.email || 'tu cuenta'}. Ya tienes acceso a ${
+                  invitation?.familyName || 'este grupo familiar'
+                }.`
+              )}
+            </p>
+            <Link href="/family" className="sa-btn sa-btn-primary mt-2">
+              {t('Open Family Group', 'Abrir Grupo Familiar')}
+            </Link>
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="sa-btn sa-btn-ghost w-full"
+            >
+              <LogOut size={16} />
+              <span>{t('Switch account', 'Cambiar de cuenta')}</span>
+            </button>
+          </div>
         ) : error ? (
           <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
             <AlertTriangle className="h-10 w-10 text-[var(--discount)] mx-auto" />
-            <h1 className="t-title text-[19px]">{t('Unable to open invitation', 'No se pudo abrir')}</h1>
+            <h1 className="t-title text-[19px]">
+              {t('Unable to open invitation', 'No se pudo abrir')}
+            </h1>
             <p className="t-body">{error}</p>
+            {user?.email && (
+              <p className="text-[12px] text-[var(--ink-muted)]">
+                {t('Signed in as:', 'Sesión iniciada como:')} <strong>{user.email}</strong>
+              </p>
+            )}
             <Link href="/family" className="sa-btn sa-btn-primary mt-2">
               {t('Go to Family', 'Ir a Familia')}
             </Link>
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="sa-btn sa-btn-ghost w-full"
+            >
+              <LogOut size={16} />
+              <span>{t('Sign in with a different account', 'Iniciar con otra cuenta')}</span>
+            </button>
           </div>
         ) : status === 'accepted' ? (
           <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
@@ -208,6 +263,10 @@ export default function InvitationPage() {
             </div>
 
             <div className="rounded-[14px] bg-[var(--canvas)] p-3.5 space-y-2 text-[13px]">
+              <div className="flex justify-between gap-2">
+                <span className="text-[var(--ink-muted)]">{t('Joining as', 'Uniéndote como')}</span>
+                <b className="text-[var(--ink)] truncate">{user?.email}</b>
+              </div>
               <div className="flex justify-between">
                 <span className="text-[var(--ink-muted)]">{t('Role', 'Rol')}</span>
                 <b className="text-[var(--ink)] capitalize">{invitation?.role}</b>
@@ -245,6 +304,14 @@ export default function InvitationPage() {
                 <span>{t('Accept & join', 'Aceptar y unirse')}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={handleSwitchAccount}
+              className="w-full py-1.5 text-center text-[13px] font-semibold text-[var(--ink-muted)]"
+            >
+              {t('Wrong account? Switch account', '¿Otra cuenta? Cambiar cuenta')}
+            </button>
           </div>
         )}
       </div>

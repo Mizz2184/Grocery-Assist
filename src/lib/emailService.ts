@@ -22,14 +22,19 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const PRODUCTION_APP_URL = 'https://shop-assist.vercel.app';
+
 /**
- * Generate an invitation link
+ * Generate an invitation link.
+ * Always prefers the canonical production domain (https://shop-assist.vercel.app)
+ * so Android App Links open inside the Shop Assist app instead of Vercel preview URLs.
  */
 export function generateInvitationLink(invitationId: string, origin?: string): string {
-  const rawBase =
-    process.env.NEXT_PUBLIC_APP_URL ||
-    origin ||
-    'https://shop-assist.vercel.app';
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const isLocalDev =
+    origin &&
+    (origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:'));
+  const rawBase = configured || (isLocalDev ? origin : PRODUCTION_APP_URL);
   const baseUrl = rawBase.replace(/\/+$/, '');
   return `${baseUrl}/family/invitations/${invitationId}`;
 }
