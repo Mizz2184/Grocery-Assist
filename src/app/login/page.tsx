@@ -22,7 +22,21 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      router.replace('/dashboard');
+      let target = '/dashboard';
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const redirect = params.get('redirect') || '';
+        // Only allow safe internal paths (prevent open redirects)
+        if (redirect.startsWith('/') && !redirect.startsWith('//')) {
+          target = redirect;
+        } else {
+          const pendingInvite = localStorage.getItem('pendingInvitation');
+          if (pendingInvite) {
+            target = `/family/invitations/${pendingInvite}`;
+          }
+        }
+      }
+      router.replace(target);
     }
   }, [user, router]);
 

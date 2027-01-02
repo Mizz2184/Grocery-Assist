@@ -16,6 +16,7 @@ interface FamilyContextType {
   currentFamily: FamilyGroup | null;
   members: FamilyMember[];
   invitations: FamilyInvitation[];
+  receivedInvitations: FamilyInvitation[];
   sharedLists: SharedGroceryList[];
   notifications: Notification[];
   setFamily: (familyId: string | null) => Promise<void>;
@@ -26,6 +27,12 @@ interface FamilyContextType {
   removeMember: (familyId: string, userId: string) => Promise<boolean>;
   createInvitation: (familyId: string, email: string, role: FamilyRole) => Promise<FamilyInvitation | null>;
   cancelInvitation: (invitationId: string) => Promise<boolean>;
+  respondToInvitation: (invitationId: string, action: 'accept' | 'reject') => Promise<boolean>;
+  resendInvitation: (invitationId: string) => Promise<{
+    emailSent: boolean;
+    emailError?: string;
+    invitationLink?: string;
+  } | null>;
   createSharedList: (familyId: string, name: string) => Promise<SharedGroceryList | null>;
   updateSharedList: (listId: string, name: string) => Promise<SharedGroceryList | null>;
   deleteSharedList: (listId: string) => Promise<boolean>;

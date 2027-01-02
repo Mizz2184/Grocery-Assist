@@ -37,6 +37,11 @@ export interface FamilyInvitation {
   created_at: string;
   expires_at: string;
   responded_at: string | null;
+  familyName?: string;
+  invitationLink?: string;
+  emailSent?: boolean;
+  emailProvider?: 'resend' | 'loops' | 'none';
+  emailError?: string;
 }
 
 export interface SharedGroceryList {

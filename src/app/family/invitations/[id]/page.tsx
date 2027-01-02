@@ -1,17 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Loader2, CheckCircle, XCircle, AlertTriangle } from 'lucide-react';
+import { Loader2, CheckCircle, XCircle, AlertTriangle, Users } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { useAppContext } from '@/contexts/AppContext';
+import TopBar from '@/components/mobile/TopBar';
 
 export default function InvitationPage() {
   const params = useParams();
   const router = useRouter();
-  const supabase = createClientComponentClient();
+  const { user, isLoading: authLoading, getAccessToken } = useAuth();
+  const { t } = useAppContext();
   const invitationId = params.id as string;
 
   const [loading, setLoading] = useState(true);
@@ -21,50 +22,51 @@ export default function InvitationPage() {
   const [status, setStatus] = useState<'pending' | 'accepted' | 'rejected' | 'expired' | 'not-found'>('pending');
 
   useEffect(() => {
+    if (authLoading) return;
+
     async function fetchInvitation() {
       try {
         setLoading(true);
-        
-        // Check if user is authenticated
-        const { data: { session } } = await supabase.auth.getSession();
+        setError(null);
 
-        if (!session) {
+        if (!user) {
           localStorage.setItem('pendingInvitation', invitationId);
-          router.push(`/login?redirect=/family/invitations/${invitationId}`);
+          router.replace(`/login?redirect=${encodeURIComponent(`/family/invitations/${invitationId}`)}`);
           return;
         }
-        
-        // Fetch invitation details from our API
+
+        const token = await getAccessToken();
+        if (!token) {
+          localStorage.setItem('pendingInvitation', invitationId);
+          router.replace(`/login?redirect=${encodeURIComponent(`/family/invitations/${invitationId}`)}`);
+          return;
+        }
+
         const response = await fetch(`/api/family/invitations/${invitationId}`, {
           headers: {
-            Authorization: `Bearer ${session.access_token}`,
+            Authorization: `Bearer ${token}`,
           },
         });
-        
+
         if (!response.ok) {
-          const errorData = await response.json();
-          
+          const errorData = await response.json().catch(() => ({}));
           if (response.status === 404) {
             setStatus('not-found');
           } else if (response.status === 410) {
             setStatus('expired');
           } else {
-            setError(errorData.error || 'Failed to fetch invitation');
+            setError(errorData.error || 'Failed to load invitation');
           }
           return;
         }
-        
+
         const invitationData = await response.json();
         setInvitation(invitationData);
-        setStatus(invitationData.status);
-        
-        // If user is not logged in and invitation is for a specific email
-        if (!session && invitationData.email) {
-          // Store the invitation ID in localStorage to redirect back after login
-          localStorage.setItem('pendingInvitation', invitationId);
-        }
-      } catch (error) {
-        console.error('Error fetching invitation:', error);
+        setStatus(invitationData.status || 'pending');
+        localStorage.removeItem('pendingInvitation');
+        localStorage.removeItem('pendingInvitationAction');
+      } catch (err) {
+        console.error('Error fetching invitation:', err);
         setError('Failed to fetch invitation details');
       } finally {
         setLoading(false);
@@ -72,222 +74,180 @@ export default function InvitationPage() {
     }
 
     fetchInvitation();
-  }, [invitationId, supabase]);
+  }, [authLoading, user, invitationId, getAccessToken, router]);
 
-  const handleAccept = async () => {
+  const handleRespond = async (action: 'accept' | 'reject') => {
     try {
       setProcessing(true);
-      
-      // Check if user is authenticated
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      if (!session) {
-        // Store the invitation ID and action in localStorage
+      setError(null);
+
+      const token = await getAccessToken();
+      if (!token) {
         localStorage.setItem('pendingInvitation', invitationId);
-        localStorage.setItem('pendingInvitationAction', 'accept');
-        
-        // Redirect to login page
-        router.push(`/auth/login-email-only?redirect=/family/invitations/${invitationId}`);
+        localStorage.setItem('pendingInvitationAction', action);
+        router.push(`/login?redirect=${encodeURIComponent(`/family/invitations/${invitationId}`)}`);
         return;
       }
-      
-      // Send request to accept invitation
+
       const response = await fetch(`/api/family/invitations/${invitationId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ action: 'accept' }),
+        body: JSON.stringify({ action }),
       });
-      
+
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to accept invitation');
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Failed to ${action} invitation`);
       }
-      
-      const data = await response.json();
-      setStatus('accepted');
-      
-      // Redirect to family page after a short delay
-      setTimeout(() => {
-        router.push(`/family/${data.familyId}`);
-      }, 2000);
-    } catch (error: any) {
-      console.error('Error accepting invitation:', error);
-      setError(error.message || 'Failed to accept invitation');
+
+      setStatus(action === 'accept' ? 'accepted' : 'rejected');
+
+      if (action === 'accept') {
+        setTimeout(() => {
+          router.replace('/family');
+        }, 1200);
+      }
+    } catch (err: any) {
+      console.error(`Error trying to ${action} invitation:`, err);
+      setError(err.message || `Failed to ${action} invitation`);
     } finally {
       setProcessing(false);
     }
   };
-
-  const handleReject = async () => {
-    try {
-      setProcessing(true);
-      
-      // Check if user is authenticated
-      const { data: { session } } = await supabase.auth.getSession();
-      
-      if (!session) {
-        // Store the invitation ID and action in localStorage
-        localStorage.setItem('pendingInvitation', invitationId);
-        localStorage.setItem('pendingInvitationAction', 'reject');
-        
-        // Redirect to login page
-        router.push(`/auth/login-email-only?redirect=/family/invitations/${invitationId}`);
-        return;
-      }
-      
-      // Send request to reject invitation
-      const response = await fetch(`/api/family/invitations/${invitationId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({ action: 'reject' }),
-      });
-      
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.error || 'Failed to reject invitation');
-      }
-      
-      setStatus('rejected');
-    } catch (error: any) {
-      console.error('Error rejecting invitation:', error);
-      setError(error.message || 'Failed to reject invitation');
-    } finally {
-      setProcessing(false);
-    }
-  };
-
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] p-4">
-        <Loader2 className="h-8 w-8 animate-spin text-primary mb-4" />
-        <p className="text-muted-foreground">Loading invitation...</p>
-      </div>
-    );
-  }
-
-  if (status === 'not-found') {
-    return (
-      <div className="container max-w-md mx-auto p-4">
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Invitation Not Found</AlertTitle>
-          <AlertDescription>
-            The invitation you're looking for doesn't exist or has been removed.
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
-
-  if (status === 'expired') {
-    return (
-      <div className="container max-w-md mx-auto p-4">
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Invitation Expired</AlertTitle>
-          <AlertDescription>
-            This invitation has expired. Please ask the family admin to send a new invitation.
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="container max-w-md mx-auto p-4">
-        <Alert variant="destructive">
-          <AlertTriangle className="h-4 w-4" />
-          <AlertTitle>Error</AlertTitle>
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
-
-  if (status === 'accepted') {
-    return (
-      <div className="container max-w-md mx-auto p-4">
-        <Alert>
-          <CheckCircle className="h-4 w-4" />
-          <AlertTitle>Invitation Accepted</AlertTitle>
-          <AlertDescription>
-            You have successfully joined the family group. Redirecting to the family page...
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
-
-  if (status === 'rejected') {
-    return (
-      <div className="container max-w-md mx-auto p-4">
-        <Alert>
-          <XCircle className="h-4 w-4" />
-          <AlertTitle>Invitation Rejected</AlertTitle>
-          <AlertDescription>
-            You have declined this invitation.
-          </AlertDescription>
-        </Alert>
-      </div>
-    );
-  }
 
   return (
-    <div className="container max-w-md mx-auto p-4">
-      <Card>
-        <CardHeader>
-          <CardTitle>Family Invitation</CardTitle>
-          <CardDescription>
-            You've been invited to join a family group
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {invitation && (
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm font-medium">Family:</p>
-                <p className="text-lg">{invitation.familyName}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Invited by:</p>
-                <p className="text-lg">{invitation.inviterName}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Role:</p>
-                <p className="text-lg capitalize">{invitation.role}</p>
-              </div>
-              <div>
-                <p className="text-sm font-medium">Expires:</p>
-                <p className="text-lg">{new Date(invitation.expiresAt).toLocaleDateString()}</p>
-              </div>
+    <div className="min-h-dvh flex flex-col bg-[var(--canvas)] pb-safe">
+      <TopBar title={t('Family Invitation', 'Invitación Familiar')} />
+
+      <div className="px-4 py-6 max-w-md w-full mx-auto flex-1 flex flex-col justify-center">
+        {authLoading || loading ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-8 flex flex-col items-center text-center">
+            <Loader2 className="h-8 w-8 animate-spin text-[var(--brand-green)] mb-3" />
+            <p className="t-body">{t('Loading invitation…', 'Cargando invitación…')}</p>
+          </div>
+        ) : status === 'not-found' ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <AlertTriangle className="h-10 w-10 text-[var(--discount)] mx-auto" />
+            <h1 className="t-title text-[19px]">
+              {t('Invitation not found', 'Invitación no encontrada')}
+            </h1>
+            <p className="t-body">
+              {t(
+                'This invitation may have been cancelled or already used.',
+                'Esta invitación pudo haber sido cancelada o ya utilizada.'
+              )}
+            </p>
+            <Link href="/family" className="sa-btn sa-btn-primary mt-2">
+              {t('Go to Family', 'Ir a Familia')}
+            </Link>
+          </div>
+        ) : status === 'expired' ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <AlertTriangle className="h-10 w-10 text-[var(--discount)] mx-auto" />
+            <h1 className="t-title text-[19px]">
+              {t('Invitation expired', 'Invitación expirada')}
+            </h1>
+            <p className="t-body">
+              {t(
+                'Ask the family admin to send a fresh invitation.',
+                'Pide al administrador familiar que envíe una nueva invitación.'
+              )}
+            </p>
+            <Link href="/family" className="sa-btn sa-btn-primary mt-2">
+              {t('Go to Family', 'Ir a Familia')}
+            </Link>
+          </div>
+        ) : error ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <AlertTriangle className="h-10 w-10 text-[var(--discount)] mx-auto" />
+            <h1 className="t-title text-[19px]">{t('Unable to open invitation', 'No se pudo abrir')}</h1>
+            <p className="t-body">{error}</p>
+            <Link href="/family" className="sa-btn sa-btn-primary mt-2">
+              {t('Go to Family', 'Ir a Familia')}
+            </Link>
+          </div>
+        ) : status === 'accepted' ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <CheckCircle className="h-11 w-11 text-[var(--brand-green)] mx-auto" />
+            <h1 className="t-title text-[19px]">
+              {t('Welcome to the family group!', '¡Bienvenido al grupo familiar!')}
+            </h1>
+            <p className="t-body">
+              {t('Taking you to your shared grocery lists…', 'Llevándote a tus listas compartidas…')}
+            </p>
+          </div>
+        ) : status === 'rejected' ? (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 text-center space-y-3">
+            <XCircle className="h-10 w-10 text-[var(--ink-muted)] mx-auto" />
+            <h1 className="t-title text-[19px]">
+              {t('Invitation declined', 'Invitación rechazada')}
+            </h1>
+            <Link href="/family" className="sa-btn sa-btn-ghost mt-2">
+              {t('Back to Family', 'Volver a Familia')}
+            </Link>
+          </div>
+        ) : (
+          <div className="bg-[var(--surface)] rounded-[20px] p-6 space-y-5">
+            <div className="w-12 h-12 rounded-[14px] bg-[var(--mint)] text-[var(--brand-green)] grid place-items-center">
+              <Users size={24} />
             </div>
-          )}
-        </CardContent>
-        <CardFooter className="flex justify-between">
-          <Button 
-            variant="outline" 
-            onClick={handleReject}
-            disabled={processing}
-          >
-            {processing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <XCircle className="h-4 w-4 mr-2" />}
-            Decline
-          </Button>
-          <Button 
-            onClick={handleAccept}
-            disabled={processing}
-          >
-            {processing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <CheckCircle className="h-4 w-4 mr-2" />}
-            Accept
-          </Button>
-        </CardFooter>
-      </Card>
+            <div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[var(--brand-green)]">
+                {t('FAMILY INVITATION', 'INVITACIÓN FAMILIAR')}
+              </div>
+              <h1 className="t-title text-[22px] mt-1">
+                {invitation?.familyName || t('Family Group', 'Grupo Familiar')}
+              </h1>
+              <p className="t-body mt-1">
+                {t('Invited by', 'Invitado por')}{' '}
+                <strong className="text-[var(--ink)]">{invitation?.inviterName}</strong>
+              </p>
+            </div>
+
+            <div className="rounded-[14px] bg-[var(--canvas)] p-3.5 space-y-2 text-[13px]">
+              <div className="flex justify-between">
+                <span className="text-[var(--ink-muted)]">{t('Role', 'Rol')}</span>
+                <b className="text-[var(--ink)] capitalize">{invitation?.role}</b>
+              </div>
+              {invitation?.expiresAt && (
+                <div className="flex justify-between">
+                  <span className="text-[var(--ink-muted)]">{t('Expires', 'Expira')}</span>
+                  <b className="text-[var(--ink)]">
+                    {new Date(invitation.expiresAt).toLocaleDateString()}
+                  </b>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                disabled={processing}
+                onClick={() => handleRespond('reject')}
+                className="sa-btn sa-btn-ghost flex-1"
+              >
+                {t('Decline', 'Rechazar')}
+              </button>
+              <button
+                type="button"
+                disabled={processing}
+                onClick={() => handleRespond('accept')}
+                className="sa-btn sa-btn-primary flex-[1.5]"
+              >
+                {processing ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <CheckCircle className="h-4 w-4" />
+                )}
+                <span>{t('Accept & join', 'Aceptar y unirse')}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
-} 
+}

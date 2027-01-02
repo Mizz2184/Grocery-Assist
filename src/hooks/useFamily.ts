@@ -44,6 +44,7 @@ export const useFamily = (initialFamilyId?: string) => {
   const [currentFamily, setCurrentFamily] = useState<FamilyGroup | null>(null);
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [invitations, setInvitations] = useState<FamilyInvitation[]>([]);
+  const [receivedInvitations, setReceivedInvitations] = useState<FamilyInvitation[]>([]);
   const [sharedLists, setSharedLists] = useState<SharedGroceryList[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const hasInitializedRef = useRef(false);
@@ -291,36 +292,24 @@ export const useFamily = (initialFamilyId?: string) => {
     familyId: string,
     email: string,
     role: FamilyRole
-  ) => {
+  ): Promise<FamilyInvitation | null> => {
     try {
-      if (!session) {
+      const token = await getAccessToken();
+      if (!token) {
         throw new Error('You must be logged in to create invitations');
       }
-
-      console.log('Creating invitation with session:', {
-        hasAccessToken: !!session.access_token,
-        email,
-        role
-      });
 
       const response = await fetch('/api/family/invitations', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${session.access_token}`
+          'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({ familyId, email, role })
       });
-      
+
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error' }));
-        console.error('Failed to create invitation:', {
-          status: response.status,
-          statusText: response.statusText,
-          data: errorData
-        });
-        
-        // Handle specific error cases
         if (response.status === 401) {
           throw new Error('Your session has expired. Please log in again.');
         } else if (response.status === 403) {
@@ -328,64 +317,177 @@ export const useFamily = (initialFamilyId?: string) => {
         } else if (response.status === 400 && errorData.error) {
           throw new Error(errorData.error);
         } else {
-          throw new Error(`Failed to create invitation: ${errorData.error || response.statusText}`);
+          throw new Error(errorData.error || 'Failed to create invitation');
         }
       }
-      
+
       const data = await response.json();
-      console.log('Invitation created successfully:', data);
-      
-      setInvitations((prev) => [...prev, data.invitation]);
-      toast.success('Invitation sent successfully');
-      return data.invitation;
+      const created: FamilyInvitation = {
+        ...data.invitation,
+        invitationLink: data.invitationLink || data.invitation?.invitationLink,
+        emailSent: Boolean(data.emailSent),
+        emailProvider: data.emailProvider,
+        emailError: data.emailError,
+      };
+
+      setInvitations((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+      if (data.emailSent) {
+        toast.success('Invitation email sent successfully');
+      }
+      return created;
     } catch (error: any) {
       console.error('Error creating invitation:', error);
       toast.error(error.message || 'Failed to send invitation');
       return null;
     }
-  }, [session, toast]);
+  }, [getAccessToken]);
 
-  // Fetch invitations
+  // Fetch invitations for a family group
   const fetchInvitations = useCallback(async (familyId: string) => {
     try {
+      const token = await getAccessToken();
+      if (!token) return [];
       const response = await fetch(`/api/family/invitations?familyId=${familyId}`, {
         headers: {
-          'Authorization': `Bearer ${session?.access_token}`
+          'Authorization': `Bearer ${token}`
         }
       });
       if (!response.ok) throw new Error('Failed to fetch invitations');
       const data = await response.json();
-      return data;
+      return Array.isArray(data) ? data : [];
     } catch (error) {
       console.error('Error fetching invitations:', error);
       setError('Failed to fetch invitations');
       return [];
     }
-  }, [session]);
+  }, [getAccessToken]);
+
+  // Fetch pending invitations sent TO the current user's email
+  const fetchReceivedInvitations = useCallback(async () => {
+    try {
+      const token = await getAccessToken();
+      if (!token) return [];
+      const response = await fetch('/api/family/invitations?mine=true', {
+        headers: {
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      if (!response.ok) return [];
+      const data = await response.json();
+      const list = Array.isArray(data) ? data : [];
+      setReceivedInvitations(list);
+      return list;
+    } catch (error) {
+      console.error('Error fetching incoming invitations:', error);
+      return [];
+    }
+  }, [getAccessToken]);
+
+  // Accept or reject an incoming invitation directly in-app
+  const respondToInvitation = useCallback(async (
+    invitationId: string,
+    action: 'accept' | 'reject'
+  ): Promise<boolean> => {
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        throw new Error('You must be logged in to respond to invitations');
+      }
+
+      const response = await fetch(`/api/family/invitations/${invitationId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action }),
+      });
+
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw new Error(err.error || `Failed to ${action} invitation`);
+      }
+
+      setReceivedInvitations((prev) => prev.filter((inv) => inv.id !== invitationId));
+
+      if (action === 'accept') {
+        const groups = await fetchFamilyGroups();
+        if (Array.isArray(groups)) {
+          setFamilyGroups(groups);
+          const data = await response.json().catch(() => ({}));
+          const joined = groups.find((g) => g.id === data?.familyId) || groups[0];
+          if (joined) {
+            setCurrentFamily(joined);
+          }
+        }
+        toast.success('Joined family group!');
+      } else {
+        toast.success('Invitation declined');
+      }
+      return true;
+    } catch (error: any) {
+      console.error(`Error trying to ${action} invitation:`, error);
+      toast.error(error.message || `Failed to ${action} invitation`);
+      return false;
+    }
+  }, [getAccessToken, fetchFamilyGroups]);
+
+  // Resend an existing pending invitation email
+  const resendInvitation = useCallback(async (invitationId: string): Promise<{
+    emailSent: boolean;
+    emailError?: string;
+    invitationLink?: string;
+  } | null> => {
+    try {
+      const token = await getAccessToken();
+      if (!token) {
+        throw new Error('You must be logged in to resend invitations');
+      }
+
+      const response = await fetch(`/api/family/invitations/${invitationId}`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to resend invitation');
+      }
+
+      if (data.emailSent) {
+        toast.success('Invitation email resent');
+      }
+      return {
+        emailSent: Boolean(data.emailSent),
+        emailError: data.emailError,
+        invitationLink: data.invitationLink,
+      };
+    } catch (error: any) {
+      console.error('Error resending invitation:', error);
+      toast.error(error.message || 'Failed to resend invitation');
+      return null;
+    }
+  }, [getAccessToken]);
 
   // Cancel invitation
   const cancelInvitation = useCallback(async (invitationId: string) => {
     try {
-      if (!session) {
+      const token = await getAccessToken();
+      if (!token) {
         throw new Error('You must be logged in to cancel invitations');
       }
 
       const response = await fetch(`/api/family/invitations?id=${invitationId}`, {
         method: 'DELETE',
         headers: {
-          'Authorization': `Bearer ${session.access_token}`
+          'Authorization': `Bearer ${token}`
         }
       });
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({ error: 'Unknown error occurred' }));
-        console.error('Cancel invitation error:', {
-          status: response.status,
-          statusText: response.statusText,
-          data: errorData
-        });
-        
-        // Handle specific error cases
         if (response.status === 401) {
           throw new Error('Your session has expired. Please log in again.');
         } else if (response.status === 403) {
@@ -407,7 +509,7 @@ export const useFamily = (initialFamilyId?: string) => {
       toast.error(error.message || 'Failed to cancel invitation');
       return false;
     }
-  }, [session]);
+  }, [getAccessToken]);
 
   // Create shared list
   const createSharedList = useCallback(async (
@@ -684,7 +786,10 @@ export const useFamily = (initialFamilyId?: string) => {
         // Only proceed if still mounted and not initialized
         if (!isMounted || hasInitializedRef.current) return;
 
-        const groups = await fetchFamilyGroups();
+        const [groups] = await Promise.all([
+          fetchFamilyGroups(),
+          fetchReceivedInvitations(),
+        ]);
         
         // Only proceed if still mounted
         if (!isMounted) return;
@@ -734,7 +839,7 @@ export const useFamily = (initialFamilyId?: string) => {
       }
       lastRequestTime.clear();
     };
-  }, [fetchFamilyGroups, fetchNotifications, initialFamilyId, session?.access_token]);
+  }, [fetchFamilyGroups, fetchNotifications, fetchReceivedInvitations, initialFamilyId, session?.access_token]);
 
   // Set up real-time updates when current family changes
   useEffect(() => {
@@ -777,6 +882,7 @@ export const useFamily = (initialFamilyId?: string) => {
     currentFamily,
     members,
     invitations,
+    receivedInvitations,
     sharedLists,
     notifications,
     setFamily,
@@ -787,6 +893,8 @@ export const useFamily = (initialFamilyId?: string) => {
     removeMember,
     createInvitation,
     cancelInvitation,
+    respondToInvitation,
+    resendInvitation,
     createSharedList,
     updateSharedList,
     deleteSharedList,
